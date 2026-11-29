@@ -10,6 +10,8 @@ Inc/stm32h5xx_*.h
 Src/graph.c
 Src/dwt_module.c
 Src/process_data.c
+Src/grab.c
 Inc/graph.h
 Inc/dwt_module.h
 Inc/process_data.h
+Inc/grab.h

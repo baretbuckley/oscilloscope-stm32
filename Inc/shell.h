@@ -5,7 +5,6 @@
 #include <stddef.h>
 #include <stdint.h>
 
-
 extern bool trig_on;
 
 /* a line shell on huart2, the ST-LINK virtual com port CubeMX sets up at

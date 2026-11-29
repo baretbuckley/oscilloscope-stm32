@@ -21,19 +21,6 @@
 
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
-#include "Adafruit_TFTShield18_Macros.h"
-#include "capture.h"
-#include "shell.h"
-#include "grab.h"
-#include <cycles.h>
-#include <dwt_module.h>
-#include <process_data.h>
-#include "Adafruit_TFTShield18_API.h"
-#include "Adafruit_ST7735_API.h"
-#include <graph.h>
-#include <stdio.h>
-
-
 #include "app.h"
 /* USER CODE END Includes */
 
@@ -69,26 +56,6 @@ TIM_HandleTypeDef htim6;
 UART_HandleTypeDef huart2;
 
 /* USER CODE BEGIN PV */
-/* Converted value declaration */
-uint32_t                 uhADCxConvertedData;
-/* Input voltage declaration */
-int32_t                  uhADCxConvertedData_Voltage_mVolt;
-bool taskBuildGraph = false;
-bool taskDisplayGraph = false;
-bool taskReceiveInput = true;
-bool taskGrab = false;
-
-bool repeatGrabEnable = false;
-size_t repeatGrabDelay = 0;
-
-#define NUM_GRAPH_COLORS 4
-const uint16_t GRAPH_COLORS[4] = {
-  0xf986, // R-31, G-12, B-6
-  0xe700, // R-31 G 57 B-0 
-  0xa6ff, // R-31, G-41, B-31 Magenta
-  0Xffff, // White
-};
-
 /* USER CODE END PV */
 
 /* Private function prototypes -----------------------------------------------*/
@@ -108,29 +75,6 @@ static void MX_USART2_UART_Init(void);
 
 /* Private user code ---------------------------------------------------------*/
 /* USER CODE BEGIN 0 */
-#define ADC_AVERAGE 64U
-
-static int32_t adc_read_mv(void)
-{
-  uint32_t sum = 0;
-
-  if (capture_run(NULL, ADC_AVERAGE, NULL, NULL) < 0)
-  {
-    Error_Handler();
-  }
-  for (uint32_t i = 0; i < ADC_AVERAGE; i++)
-  {
-    sum += capture_buf[i];
-  }
-
-  /* Read the converted value */
-  uhADCxConvertedData = sum / ADC_AVERAGE;
-
-  /* Computation of ADC conversions raw data to physical values             */
-  /* using helper macro.                                                    */
-  uhADCxConvertedData_Voltage_mVolt = __HAL_ADC_CALC_DATA_TO_VOLTAGE(VDDA_APPLI, uhADCxConvertedData, ADC_RESOLUTION_12B);
-  return uhADCxConvertedData_Voltage_mVolt;
-}
 /* USER CODE END 0 */
 
 /**
@@ -181,164 +125,20 @@ int main(void)
   MX_TIM6_Init();
   MX_USART2_UART_Init();
   /* USER CODE BEGIN 2 */
-  shell_init(adc_read_mv);
-  DWT_Init(); // NOTE: added from lib
-  // if (!app_init())
-  // {
-  //   return 1;
-  // }
+  if (!app_init())
+  {
+    return 1;
+  }
   /* USER CODE END 2 */
 
   /* Infinite loop */
   /* USER CODE BEGIN WHILE */
-
-  // init_graphics(&hspi2, &hi2c1);
-
-
-  // DWT_delayMs(100);
-  // Display_fillScreen(ST77XX_YELLOW);
-
-
-
-
-  printf("HCLK Frequency: %lu Hz\n\r", HAL_RCC_GetHCLKFreq());
-
-  if(!DWT_CheckInitialized()) printf("DWT failed to initialize!\n\r");
-
-  TFTShield18_create(&hi2c1);
-  if (!TFTShield18_begin())
-  {
-    printf("Failed to initialize TFT shield!\n\r");
-    return 1;
-  } else {
-    printf("TFT shield initialized successfully!\n\r");
-  }
-
-  TFTShield18_tftReset(true);
-
-  DWT_delayMs(100);
-
-  Display_create(&hspi2, DISP_CS_Pin, DISP_CS_GPIO_Port, DISP_DCX_SEL_Pin, DISP_DCX_SEL_GPIO_Port);
-
-  Display_init(INITR_BLACKTAB);
-
-  DWT_delayMs(100);
-
-  Display_setRotation(1);
-
-  Display_fillScreen(ST77XX_GREEN);
-
-  TFTShield18_setBacklight(TFTSHIELD_BACKLIGHT_ON);
-
-  // for (int i = 0; i < GRAPH_WIDTH; i++) {
-  //   pushValue((((i/2)*(3300/GRAPH_HEIGHT)) % (3300)));
-  // }
-  // DWT_delayMs(100);
-  // displayGraph();
-  // DWT_delayMs(100);
-
-  setVoltRange(0, 4000);
-  setTimeDomain(0.0, 1.0);
-  resetDisplay();
-
-  uint32_t inputPollTime = HAL_GetTick();
-  DWT_delayMs(100);
-
-  printf("Time:\n");
-  printf("input time: %li %li\n", HAL_GetTick(), inputPollTime);
-  uint16_t colorIdx = 0;
-  setGraphColor(GRAPH_COLORS[colorIdx]);
-  bool buttonHold = false;
-
-  uint32_t lastGrabRepeat = HAL_GetTick();
-
   while (1)
   {
-    if (grabbing) {
-      pollGrabDone();
-      if (!grabbing) taskBuildGraph = true;
-    } else {
-      shell_poll();
-    }
-
-
-
-
-    
-    /* during a grab or a dump capture_buf is the dma's ring and every pass
-       of main counts, so the display tasks wait */
-    bool idle = !shell_busy();
-
-    if (repeatGrabEnable && idle) {
-      uint32_t curr = cycles_to_us(cycles_now());
-      if (curr - lastGrabRepeat > repeatGrabDelay) {
-        lastGrabRepeat = curr;
-        if (grabbing) {
-          printf("Error attempting to repeat grab before previous finished\n");
-        } else {
-          printf("grabbing\n");
-          taskGrab = true;
-        }
-      }
-    }
-
-    if (!grabbing && idle && taskGrab) {
-      startGrab();
-      taskGrab = false;
-    }
-
-    if (idle && !grabbing && taskBuildGraph) {
-      taskBuildGraph = false;
-      buildGraph(capture_buf, grabbedSize());
-      taskDisplayGraph = true;
-    }
-    if (idle && !grabbing && taskDisplayGraph) {
-      taskDisplayGraph = false;
-      displayGraph();
-    }
-    if (HAL_GetTick() > inputPollTime) {
-      taskReceiveInput = true;
-    }
-    if (taskReceiveInput) {
-      taskReceiveInput = false;
-      uint32_t input = TFTShield18_readButtons();
-      bool receivedInput = false;
-      if (!(input&TFTSHIELD_BUTTON_UP)) {
-        if (zoomDisplay(1.1) < 0) printf("zoom out failed\n");
-        receivedInput = true;
-      }
-      if (!(input&TFTSHIELD_BUTTON_DOWN)) {
-        if (zoomDisplay(0.91) < 0) printf("zoom in failed\n");
-        receivedInput = true;
-      }
-      if (!(input&TFTSHIELD_BUTTON_RIGHT)) {
-        if (shiftDisplay(0.004) < 0) printf("shift right failed\n");
-        receivedInput = true;
-      }
-      if (!(input&TFTSHIELD_BUTTON_LEFT)) {
-        if (shiftDisplay(-0.004) < 0) printf("shift left failed\n");
-        receivedInput = true;
-      }
-      if (!(input&TFTSHIELD_BUTTON_1)) {
-        if (!buttonHold) {
-          setGraphColor(GRAPH_COLORS[(++colorIdx)%NUM_GRAPH_COLORS]);
-          taskDisplayGraph = true;
-        }
-        buttonHold = true;
-      } else {
-        buttonHold = false;
-      }
-      if (receivedInput) {
-        taskBuildGraph = true;
-        inputPollTime += 100;
-      } else {
-        inputPollTime += 20;
-      }
-    }
     /* USER CODE END WHILE */
 
     /* USER CODE BEGIN 3 */
-    // app_loop();
+    app_loop();
   }
   /* USER CODE END 3 */
 }

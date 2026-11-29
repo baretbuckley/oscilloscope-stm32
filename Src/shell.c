@@ -5,6 +5,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "app.h"
 #include "capture.h"
 #include "cycles.h"
 #include "grab.h"
@@ -123,7 +124,7 @@ static void cmd_help(void)
          "pre [percent]        how much of a grab comes before the trigger\n"
          "grab [n]             take n samples of A1, %u at most\n"
          "repeat-grab (n d) | off\n"
-         "                     take n samples of A1, %u at most, every d ms\n" 
+         "                     take n samples of A1, %u at most, every d ms\n"
          "dump                 the last grab in mV, one per line\n"
          "ctrl-c               stop a grab or a dump\n",
          CAPTURE_LEN, CAPTURE_LEN);
@@ -149,7 +150,6 @@ bool trig_on;
 static uint32_t trig_mv = VDDA_APPLI / 2U;
 static bool trig_rise = true;
 static uint32_t pre_pct = 50;
-
 
 static uint32_t to_mv(uint32_t raw)
 {
@@ -221,15 +221,15 @@ static void cmd_pre(const char *arg)
 static void cmd_grab(const char *arg)
 {
   size_t n = (size_t)strtoul(arg, NULL, 10);
-  if (repeatGrabEnable) printf("Unable to start grab while repeat-grab is on");
-  else if (grabbing) printf("Unable to start grab, already running\n");
+  if (repeatGrabEnable)
+    printf("Unable to start grab while repeat-grab is on");
+  else if (grabbing)
+    printf("Unable to start grab, already running\n");
   else {
     setGrabSize(n);
     taskGrab = true;
   }
-  
 }
-
 
 /* a whole dump is about 20 KB, near 2 s at 115200. it goes a few lines a
    pass of main, as fast as tx empties */
@@ -259,7 +259,8 @@ struct RepeatGrabConfig {
 
 static bool repeatEnabled = false;
 
-static void cmd_repeatGrab(const char *arg) {
+static void cmd_repeatGrab(const char *arg)
+{
 
   while (*arg == ' ')
     arg++;
@@ -281,12 +282,7 @@ static void cmd_repeatGrab(const char *arg) {
   setGrabSize(n);
   repeatGrabDelay = d * 1000;
   repeatGrabEnable = true;
-
-
-
 }
-
-
 
 static void run(char *cmd)
 {
@@ -308,7 +304,8 @@ static void run(char *cmd)
     cmd_grab(cmd + 4);
   else if (strcmp(cmd, "dump") == 0)
     cmd_dump();
-  else if (strcmp(cmd, "repeat-grab") == 0 || strncmp(cmd, "repeat-grab ", 12) == 0)
+  else if (strcmp(cmd, "repeat-grab") == 0 ||
+           strncmp(cmd, "repeat-grab ", 12) == 0)
     cmd_repeatGrab(cmd + 11);
   else if (cmd[0] != '\0')
     printf("%s? try help\n", cmd);

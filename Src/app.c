@@ -6,132 +6,188 @@
 #include "Adafruit_TFTShield18_API.h"
 #include "Adafruit_TFTShield18_Macros.h"
 #include "capture.h"
+#include "cycles.h"
 #include "dwt_module.h"
+#include "grab.h"
 #include "graph.h"
 #include "main.h"
 #include "process_data.h"
 #include "shell.h"
 
-// /* the average of a short grab, ADC1 belongs to the dma now */
-// #define ADC_AVERAGE 64U
+/* the average of a short grab, ADC1 belongs to the dma now */
+#define ADC_AVERAGE 64U
 
-// extern I2C_HandleTypeDef hi2c1;
-// extern SPI_HandleTypeDef hspi2;
+#define NUM_GRAPH_COLORS 4
 
-// static bool taskBuildGraph = false;
-// static bool taskDisplayGraph = false;
-// static bool taskReceiveInput = true;
-// static uint32_t inputPollTime;
+extern I2C_HandleTypeDef hi2c1;
+extern SPI_HandleTypeDef hspi2;
 
-// static int32_t adc_read_mv(void)
-// {
-//   uint32_t sum = 0;
+bool taskBuildGraph = false;
+bool taskDisplayGraph = false;
+bool taskReceiveInput = true;
+bool taskGrab = false;
 
-//   if (capture_run(NULL, ADC_AVERAGE, NULL, NULL) < 0)
-//     Error_Handler();
-//   for (uint32_t i = 0; i < ADC_AVERAGE; i++)
-//     sum += capture_buf[i];
+bool repeatGrabEnable = false;
+size_t repeatGrabDelay = 0;
 
-//   return __HAL_ADC_CALC_DATA_TO_VOLTAGE(VDDA_APPLI, sum / ADC_AVERAGE,
-//                                         ADC_RESOLUTION_12B);
-// }
+static const uint16_t GRAPH_COLORS[NUM_GRAPH_COLORS] = {
+  0xf986, // R-31, G-12, B-6
+  0xe700, // R-31 G 57 B-0
+  0xa6ff, // R-31, G-41, B-31 Magenta
+  0Xffff, // White
+};
 
-// bool app_init(void)
-// {
-//   shell_init(adc_read_mv);
-//   DWT_Init();
+static uint32_t inputPollTime;
+static uint16_t colorIdx = 0;
+static bool buttonHold = false;
+static uint32_t lastGrabRepeat;
 
-//   printf("HCLK Frequency: %lu Hz\n\r", HAL_RCC_GetHCLKFreq());
+static int32_t adc_read_mv(void)
+{
+  uint32_t sum = 0;
 
-//   if (!DWT_CheckInitialized())
-//     printf("DWT failed to initialize!\n\r");
+  if (capture_run(NULL, ADC_AVERAGE, NULL, NULL) < 0)
+    Error_Handler();
+  for (uint32_t i = 0; i < ADC_AVERAGE; i++)
+    sum += capture_buf[i];
 
-//   TFTShield18_create(&hi2c1);
-//   if (!TFTShield18_begin()) {
-//     printf("Failed to initialize TFT shield!\n\r");
-//     return false;
-//   }
-//   printf("TFT shield initialized successfully!\n\r");
+  return __HAL_ADC_CALC_DATA_TO_VOLTAGE(VDDA_APPLI, sum / ADC_AVERAGE,
+                                        ADC_RESOLUTION_12B);
+}
 
-//   TFTShield18_tftReset(true);
-//   DWT_delayMs(100);
-//   Display_create(&hspi2, DISP_CS_Pin, DISP_CS_GPIO_Port, DISP_DCX_SEL_Pin,
-//                  DISP_DCX_SEL_GPIO_Port);
-//   Display_init(INITR_BLACKTAB);
-//   DWT_delayMs(100);
-//   Display_setRotation(1);
-//   Display_fillScreen(ST77XX_GREEN);
-//   TFTShield18_setBacklight(TFTSHIELD_BACKLIGHT_ON);
+bool app_init(void)
+{
+  shell_init(adc_read_mv);
+  DWT_Init();
 
-//   setVoltRange(0, 4000);
-//   setTimeDomain(0.0, 1.0);
-//   resetDisplay();
+  printf("HCLK Frequency: %lu Hz\n\r", HAL_RCC_GetHCLKFreq());
 
-//   inputPollTime = HAL_GetTick();
-//   DWT_delayMs(100);
+  if (!DWT_CheckInitialized())
+    printf("DWT failed to initialize!\n\r");
 
-//   printf("Time:\n");
-//   printf("input time: %li %li\n", HAL_GetTick(), inputPollTime);
-//   return true;
-// }
+  TFTShield18_create(&hi2c1);
+  if (!TFTShield18_begin()) {
+    printf("Failed to initialize TFT shield!\n\r");
+    return false;
+  }
+  printf("TFT shield initialized successfully!\n\r");
 
-// static void read_buttons(void)
-// {
-//   uint32_t input = TFTShield18_readButtons();
-//   bool receivedInput = false;
+  TFTShield18_tftReset(true);
+  DWT_delayMs(100);
+  Display_create(&hspi2, DISP_CS_Pin, DISP_CS_GPIO_Port, DISP_DCX_SEL_Pin,
+                 DISP_DCX_SEL_GPIO_Port);
+  Display_init(INITR_BLACKTAB);
+  DWT_delayMs(100);
+  Display_setRotation(1);
+  Display_fillScreen(ST77XX_GREEN);
+  TFTShield18_setBacklight(TFTSHIELD_BACKLIGHT_ON);
 
-//   if (!(input & TFTSHIELD_BUTTON_UP)) {
-//     zoomDisplay(1.1);
-//     receivedInput = true;
-//   }
-//   if (!(input & TFTSHIELD_BUTTON_DOWN)) {
-//     zoomDisplay(0.91);
-//     receivedInput = true;
-//   }
-//   if (!(input & TFTSHIELD_BUTTON_RIGHT)) {
-//     shiftDisplay(0.01);
-//     receivedInput = true;
-//   }
-//   if (!(input & TFTSHIELD_BUTTON_LEFT)) {
-//     shiftDisplay(-0.01);
-//     receivedInput = true;
-//   }
-//   if (receivedInput) {
-//     taskBuildGraph = true;
-//     inputPollTime += 100;
-//   } else {
-//     inputPollTime += 20;
-//   }
-// }
+  setVoltRange(0, 4000);
+  setTimeDomain(0.0, 1.0);
+  resetDisplay();
 
-// void app_loop(void)
-// {
-//   shell_poll();
-//   if (shell_new_grab())
-//     taskBuildGraph = true;
+  inputPollTime = HAL_GetTick();
+  DWT_delayMs(100);
 
-//   /* during a grab or a dump capture_buf is the dma's ring and every pass
-//      of main counts, so the display tasks wait */
-//   bool idle = !shell_busy();
+  printf("Time:\n");
+  printf("input time: %li %li\n", HAL_GetTick(), inputPollTime);
+  setGraphColor(GRAPH_COLORS[colorIdx]);
+  lastGrabRepeat = HAL_GetTick();
+  return true;
+}
 
-//   if (idle && taskBuildGraph) {
-//     taskBuildGraph = false;
-//     buildGraph(capture_buf, shell_frame_len());
-//     taskDisplayGraph = true;
-//   }
-//   if (idle && taskDisplayGraph) {
-//     taskDisplayGraph = false;
-//     displayGraph();
-//   }
-//   if (HAL_GetTick() > inputPollTime)
-//     taskReceiveInput = true;
-//   if (idle && taskReceiveInput) {
-//     taskReceiveInput = false;
-//     read_buttons();
-//   }
+static void read_buttons(void)
+{
+  uint32_t input = TFTShield18_readButtons();
+  bool receivedInput = false;
 
-// #if SCOPE_IRQ
-//   /* sleep until a byte in or out, the dma or the 1 ms tick wakes it */
-//   __WFI();
-// #endif
-// }
+  if (!(input & TFTSHIELD_BUTTON_UP)) {
+    if (zoomDisplay(1.1) < 0)
+      printf("zoom out failed\n");
+    receivedInput = true;
+  }
+  if (!(input & TFTSHIELD_BUTTON_DOWN)) {
+    if (zoomDisplay(0.91) < 0)
+      printf("zoom in failed\n");
+    receivedInput = true;
+  }
+  if (!(input & TFTSHIELD_BUTTON_RIGHT)) {
+    if (shiftDisplay(0.004) < 0)
+      printf("shift right failed\n");
+    receivedInput = true;
+  }
+  if (!(input & TFTSHIELD_BUTTON_LEFT)) {
+    if (shiftDisplay(-0.004) < 0)
+      printf("shift left failed\n");
+    receivedInput = true;
+  }
+  if (!(input & TFTSHIELD_BUTTON_1)) {
+    if (!buttonHold) {
+      setGraphColor(GRAPH_COLORS[(++colorIdx) % NUM_GRAPH_COLORS]);
+      taskDisplayGraph = true;
+    }
+    buttonHold = true;
+  } else {
+    buttonHold = false;
+  }
+  if (receivedInput) {
+    taskBuildGraph = true;
+    inputPollTime += 100;
+  } else {
+    inputPollTime += 20;
+  }
+}
+
+void app_loop(void)
+{
+  if (grabbing) {
+    pollGrabDone();
+    if (!grabbing)
+      taskBuildGraph = true;
+  } else {
+    shell_poll();
+  }
+
+  /* during a grab or a dump capture_buf is the dma's ring and every pass
+     of main counts, so the display tasks wait */
+  bool idle = !shell_busy();
+
+  if (repeatGrabEnable && idle) {
+    uint32_t curr = cycles_to_us(cycles_now());
+    if (curr - lastGrabRepeat > repeatGrabDelay) {
+      lastGrabRepeat = curr;
+      if (grabbing) {
+        printf("Error attempting to repeat grab before previous finished\n");
+      } else {
+        printf("grabbing\n");
+        taskGrab = true;
+      }
+    }
+  }
+
+  if (!grabbing && idle && taskGrab) {
+    startGrab();
+    taskGrab = false;
+  }
+
+  if (idle && !grabbing && taskBuildGraph) {
+    taskBuildGraph = false;
+    buildGraph(capture_buf, grabbedSize());
+    taskDisplayGraph = true;
+  }
+  if (idle && !grabbing && taskDisplayGraph) {
+    taskDisplayGraph = false;
+    displayGraph();
+  }
+  if (HAL_GetTick() > inputPollTime)
+    taskReceiveInput = true;
+  if (taskReceiveInput) {
+    taskReceiveInput = false;
+    read_buttons();
+  }
+
+#if SCOPE_IRQ
+  /* sleep until a byte in or out, the dma or the 1 ms tick wakes it */
+  __WFI();
+#endif
+}
