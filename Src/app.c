@@ -42,6 +42,10 @@ static uint16_t colorIdx = 0;
 static bool buttonHold = false;
 static uint32_t lastGrabRepeat;
 
+/* the shield answered. with SCOPE_TFT off, or no shield on the board, the
+   loop runs the shell and grabs only */
+static bool display_ok;
+
 static int32_t adc_read_mv(void)
 {
   uint32_t sum = 0;
@@ -55,11 +59,10 @@ static int32_t adc_read_mv(void)
                                         ADC_RESOLUTION_12B);
 }
 
-bool app_init(void)
+#if SCOPE_TFT
+/* the shield and the screen. false when the shield does not answer */
+static bool display_start(void)
 {
-  shell_init(adc_read_mv);
-  DWT_Init();
-
   printf("HCLK Frequency: %lu Hz\n\r", HAL_RCC_GetHCLKFreq());
 
   if (!DWT_CheckInitialized())
@@ -92,8 +95,20 @@ bool app_init(void)
   printf("Time:\n");
   printf("input time: %li %li\n", HAL_GetTick(), inputPollTime);
   setGraphColor(GRAPH_COLORS[colorIdx]);
-  lastGrabRepeat = HAL_GetTick();
   return true;
+}
+#endif
+
+void app_init(void)
+{
+  shell_init(adc_read_mv);
+  DWT_Init();
+#if SCOPE_TFT
+  display_ok = display_start();
+  if (!display_ok)
+    printf("no TFT shield, running the shell only\n> ");
+#endif
+  lastGrabRepeat = HAL_GetTick();
 }
 
 static void read_buttons(void)
@@ -170,18 +185,18 @@ void app_loop(void)
     taskGrab = false;
   }
 
-  if (idle && !grabbing && taskBuildGraph) {
+  if (display_ok && idle && !grabbing && taskBuildGraph) {
     taskBuildGraph = false;
     buildGraph(capture_buf, grabbedSize());
     taskDisplayGraph = true;
   }
-  if (idle && !grabbing && taskDisplayGraph) {
+  if (display_ok && idle && !grabbing && taskDisplayGraph) {
     taskDisplayGraph = false;
     displayGraph();
   }
   if (HAL_GetTick() > inputPollTime)
     taskReceiveInput = true;
-  if (taskReceiveInput) {
+  if (display_ok && taskReceiveInput) {
     taskReceiveInput = false;
     read_buttons();
   }

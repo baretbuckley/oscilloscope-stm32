@@ -8,8 +8,9 @@
    USER CODE blocks and holds nothing else, so a regenerate never touches
    them */
 
-/* after the MX_*_Init calls. false when the tft shield does not answer */
-bool app_init(void);
+/* after the MX_*_Init calls. without the tft shield, or with SCOPE_TFT
+   off, the shell and grabs run and the display tasks stay off */
+void app_init(void);
 
 /* one pass of main's loop */
 void app_loop(void);
