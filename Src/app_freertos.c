@@ -23,6 +23,7 @@
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
 #include "app.h"
+#include "shell.h"
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -44,10 +45,24 @@
 /* USER CODE BEGIN Variables */
 
 /* USER CODE END Variables */
-/* Definitions for defaultTask */
-osThreadId_t defaultTaskHandle;
-const osThreadAttr_t defaultTask_attributes = {
-  .name = "defaultTask",
+/* Definitions for shell */
+osThreadId_t shellHandle;
+const osThreadAttr_t shell_attributes = {
+  .name = "shell",
+  .priority = (osPriority_t) osPriorityAboveNormal,
+  .stack_size = 1024 * 4
+};
+/* Definitions for grab */
+osThreadId_t grabHandle;
+const osThreadAttr_t grab_attributes = {
+  .name = "grab",
+  .priority = (osPriority_t) osPriorityHigh,
+  .stack_size = 1024 * 4
+};
+/* Definitions for display */
+osThreadId_t displayHandle;
+const osThreadAttr_t display_attributes = {
+  .name = "display",
   .priority = (osPriority_t) osPriorityNormal,
   .stack_size = 1024 * 4
 };
@@ -70,6 +85,10 @@ void vApplicationMallocFailedHook(void)
    FreeRTOSConfig.h, and the xPortGetFreeHeapSize() API function can be used
    to query the size of free heap space that remains (although it does not
    provide information on how the remaining heap might be fragmented). */
+  /* stop here for the debugger, like Error_Handler */
+  taskDISABLE_INTERRUPTS();
+  for (;;) {
+  }
 }
 /* USER CODE END 5 */
 
@@ -79,6 +98,10 @@ void vApplicationStackOverflowHook(xTaskHandle xTask, char *pcTaskName)
   /* Run time stack overflow checking is performed if
    configCHECK_FOR_STACK_OVERFLOW is defined to 1 or 2. This hook function is
    called if a stack overflow is detected. */
+  /* stop here for the debugger, pcTaskName says whose stack it was */
+  taskDISABLE_INTERRUPTS();
+  for (;;) {
+  }
 }
 /* USER CODE END 4 */
 
@@ -87,10 +110,9 @@ void vApplicationStackOverflowHook(xTaskHandle xTask, char *pcTaskName)
   * @param  None
   * @retval None
   */
-void MX_FREERTOS_Init(void)
-{
+void MX_FREERTOS_Init(void) {
   /* USER CODE BEGIN Init */
-
+  app_init();
   /* USER CODE END Init */
 
   /* USER CODE BEGIN RTOS_MUTEX */
@@ -108,8 +130,14 @@ void MX_FREERTOS_Init(void)
   /* USER CODE BEGIN RTOS_QUEUES */
   /* add queues, ... */
   /* USER CODE END RTOS_QUEUES */
-  /* creation of defaultTask */
-  defaultTaskHandle = osThreadNew(StartDefaultTask, NULL, &defaultTask_attributes);
+  /* creation of shell */
+  shellHandle = osThreadNew(StartShell, NULL, &shell_attributes);
+
+  /* creation of grab */
+  grabHandle = osThreadNew(StartGrab, NULL, &grab_attributes);
+
+  /* creation of display */
+  displayHandle = osThreadNew(StartDisplay, NULL, &display_attributes);
 
   /* USER CODE BEGIN RTOS_THREADS */
   /* add threads, ... */
@@ -118,24 +146,52 @@ void MX_FREERTOS_Init(void)
   /* USER CODE BEGIN RTOS_EVENTS */
   /* add events, ... */
   /* USER CODE END RTOS_EVENTS */
+
 }
-/* USER CODE BEGIN Header_StartDefaultTask */
+/* USER CODE BEGIN Header_StartShell */
 /**
-* @brief Function implementing the defaultTask thread.
+* @brief Function implementing the shell thread.
 * @param argument: Not used
 * @retval None
 */
-/* USER CODE END Header_StartDefaultTask */
-void StartDefaultTask(void *argument)
+/* USER CODE END Header_StartShell */
+void StartShell(void *argument)
 {
-  /* USER CODE BEGIN defaultTask */
-  app_init();
-  for (;;)
-    app_loop();
-  /* USER CODE END defaultTask */
+  /* USER CODE BEGIN shell */
+  shell_task();
+  /* USER CODE END shell */
+}
+
+/* USER CODE BEGIN Header_StartGrab */
+/**
+* @brief Function implementing the grab thread.
+* @param argument: Not used
+* @retval None
+*/
+/* USER CODE END Header_StartGrab */
+void StartGrab(void *argument)
+{
+  /* USER CODE BEGIN grab */
+  app_grab_task();
+  /* USER CODE END grab */
+}
+
+/* USER CODE BEGIN Header_StartDisplay */
+/**
+* @brief Function implementing the display thread.
+* @param argument: Not used
+* @retval None
+*/
+/* USER CODE END Header_StartDisplay */
+void StartDisplay(void *argument)
+{
+  /* USER CODE BEGIN display */
+  app_display_task();
+  /* USER CODE END display */
 }
 
 /* Private application code --------------------------------------------------*/
 /* USER CODE BEGIN Application */
 
 /* USER CODE END Application */
+

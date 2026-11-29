@@ -414,4 +414,6 @@ VP_TIM6_VS_ClockSourceINT.Mode=Enable_Timer
 VP_TIM6_VS_ClockSourceINT.Signal=TIM6_VS_ClockSourceINT
 board=NUCLEO-H533RE
 rtos.0.ip=STMicroelectronics.X-CUBE-FREERTOS.1.6.0
-rtos.0.tasks.0=allocationType,Dynamic;bufferName,NULL;codeGen,Default;controlBlockName,NULL;entry,StartDefaultTask;name,defaultTask;parameter,NULL;priority,osPriorityNormal;stackSize,1024
+rtos.0.tasks.0=allocationType,Dynamic;bufferName,NULL;codeGen,Default;controlBlockName,NULL;entry,StartShell;name,shell;parameter,NULL;priority,osPriorityAboveNormal;stackSize,1024
+rtos.0.tasks.1=allocationType,Dynamic;bufferName,NULL;codeGen,Default;controlBlockName,NULL;entry,StartGrab;name,grab;parameter,NULL;priority,osPriorityHigh;stackSize,1024
+rtos.0.tasks.2=allocationType,Dynamic;bufferName,NULL;codeGen,Default;controlBlockName,NULL;entry,StartDisplay;name,display;parameter,NULL;priority,osPriorityNormal;stackSize,1024

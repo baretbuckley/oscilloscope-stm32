@@ -1,5 +1,8 @@
 #include "capture.h"
 
+#include "FreeRTOS.h"
+#include "task.h"
+
 #include "cycles.h"
 #include "main.h"
 #include "trigger.h"
@@ -178,6 +181,7 @@ static uint32_t ring_for(uint32_t n)
 
 static struct run *volatile active;
 static volatile bool done;
+static TaskHandle_t waiter; /* the task in capture_wait */
 
 /* the dma wrote half the ring or the other half, on GPDMA1 channel 0's
    interrupt. it counts from the dma's position: when the search runs
@@ -196,6 +200,9 @@ static void half_done(void)
     HAL_TIM_Base_Stop(&htim6);
     active = NULL;
     done = true;
+    BaseType_t woken = pdFALSE;
+    vTaskNotifyGiveFromISR(waiter, &woken);
+    portYIELD_FROM_ISR(woken);
   }
   r->time.isr += cycles_now() - c;
 }
@@ -212,8 +219,8 @@ void HAL_ADC_ConvCpltCallback(ADC_HandleTypeDef *hadc)
   half_done();
 }
 
-/* checked from main. the dma interrupt sets done, so with it set the run
-   is over */
+/* checked from capture_poll. the dma interrupt sets done, so with it set
+   the run is over */
 static bool finished(void)
 {
   return done;
@@ -223,11 +230,19 @@ static bool finished(void)
 static void start_run(struct run *r)
 {
   done = false;
+  waiter = xTaskGetCurrentTaskHandle();
+  /* a give left over from an earlier run */
+  ulTaskNotifyTake(pdTRUE, 0);
   active = r;
   start_tim6();
 }
 
-/* the dma went quiet. it runs above main, so it is never halfway */
+void capture_wait(uint32_t ms)
+{
+  ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(ms));
+}
+
+/* the dma went quiet. it runs above every task, so it is never halfway */
 static void drop_run(void)
 {
   active = NULL;
@@ -243,9 +258,17 @@ static uint32_t ring_for(uint32_t n)
 
 /* catch_up cannot tell a look a whole ring late from one on time, the
    position is the same. the dma's half and full interrupts can: they come
-   every half ring whatever main does. this counts them */
+   every half ring whatever the tasks do. this counts them */
 static volatile uint32_t halves;
 static bool lost;
+
+/* finished() has to look at the dma before it laps the frame. a tick's
+   sleep lets up to a millisecond of samples in on top of the frame, and
+   the ring has a whole frame of room past it, CAPTURE_LEN samples. so up
+   to 1 Msps (1000 a tick) the task sleeps between looks and the shell and
+   display get the cpu; faster it keeps the cpu until the run is over */
+#define POLL_SLEEP_MAX_HZ 1000000U
+static bool poll_sleeps;
 
 void HAL_ADC_ConvHalfCpltCallback(ADC_HandleTypeDef *hadc)
 {
@@ -282,11 +305,20 @@ static void start_run(struct run *r)
   (void)r;
   halves = 0;
   lost = false;
+  poll_sleeps = capture_rate_hz() <= POLL_SLEEP_MAX_HZ;
   start_tim6();
 }
 
 static void drop_run(void)
 {
+}
+
+/* see poll_sleeps */
+void capture_wait(uint32_t ms)
+{
+  (void)ms;
+  if (poll_sleeps)
+    vTaskDelay(1);
 }
 
 #endif
@@ -389,11 +421,7 @@ int capture_run(const struct capture_trig *t, size_t n, size_t *at,
     return -1;
 
   int ret;
-  while ((ret = capture_poll(at, tm)) == CAPTURE_RUNNING) {
-#if SCOPE_IRQ
-    /* the dma and the 1 ms tick wake it */
-    __WFI();
-#endif
-  }
+  while ((ret = capture_poll(at, tm)) == CAPTURE_RUNNING)
+    capture_wait(1);
   return ret;
 }

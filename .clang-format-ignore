@@ -18,3 +18,12 @@ Inc/graph.h
 Inc/dwt_module.h
 Inc/process_data.h
 Inc/grab.h
+# CubeMX rewrites Middlewares on every generate, one line per folder depth
+Middlewares/*
+Middlewares/*/*
+Middlewares/*/*/*
+Middlewares/*/*/*/*
+Middlewares/*/*/*/*/*
+Middlewares/*/*/*/*/*/*
+Middlewares/*/*/*/*/*/*/*
+Middlewares/*/*/*/*/*/*/*/*

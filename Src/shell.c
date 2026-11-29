@@ -5,6 +5,10 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "FreeRTOS.h"
+#include "stream_buffer.h"
+#include "task.h"
+
 #include "app.h"
 #include "capture.h"
 #include "cycles.h"
@@ -17,11 +21,8 @@ static int32_t (*read_mv)(void);
 static char line[64];
 static size_t len;
 
-/* what the shell is doing between passes of main. a grab waits on the dma
-   and a dump on the uart, and neither holds main up while it does */
-static enum { IDLE, GRABBING, DUMPING } state;
-
-/* bytes on their way out. printf fills tx from main and USART2's interrupt
+/* bytes on their way out. printf fills tx from any task, newlib's stdout
+   lock (newlib_lock.c) keeps them one at a time, and USART2's interrupt
    sends it, one stretch up to the end of the array at a time. head and
    tail count up forever, the index is that modulo the size */
 static uint8_t tx[1024];
@@ -54,10 +55,13 @@ static uint32_t tx_room(void)
   return sizeof tx - (tx_head - tx_tail);
 }
 
-/* waits only when tx is full, while the interrupt empties it */
+/* waits only when tx is full, while the interrupt empties it. a tick is
+   11 bytes at 115200 */
 static void putc_raw(char c)
 {
   while (tx_room() == 0) {
+    if (xTaskGetSchedulerState() == taskSCHEDULER_RUNNING)
+      vTaskDelay(1);
   }
   tx[tx_head % sizeof tx] = (uint8_t)c;
   tx_head++;
@@ -79,24 +83,26 @@ int __io_putchar(int ch)
   return ch;
 }
 
-/* USART2's interrupt drops each byte in rx, getc_nb takes them out */
+/* USART2's interrupt drops each byte in rx and wakes the shell task */
 static uint8_t rx_byte;
-static volatile uint8_t rx[64];
-static volatile uint32_t rx_in, rx_out;
-static volatile bool rx_lost; /* a byte came with rx full */
-static volatile bool rx_cancel; /* ctrl-c, kept out of rx */
+static StreamBufferHandle_t rx;
+static StaticStreamBuffer_t rx_ctl;
+static uint8_t rx_mem[256 + 1]; /* a stream buffer keeps one byte free */
+static volatile bool rx_lost;   /* a byte came with rx full */
+static volatile uint32_t cancels; /* ctrl-c presses */
 
 void HAL_UART_RxCpltCallback(UART_HandleTypeDef *huart)
 {
   if (huart != &huart2)
     return;
+  BaseType_t woken = pdFALSE;
+  /* ctrl-c goes in rx too, so the shell wakes and drops the line */
   if (rx_byte == 0x03)
-    rx_cancel = true;
-  else if (rx_in - rx_out < sizeof rx)
-    rx[rx_in++ % sizeof rx] = rx_byte;
-  else
+    cancels++;
+  if (xStreamBufferSendFromISR(rx, &rx_byte, 1, &woken) == 0)
     rx_lost = true;
   HAL_UART_Receive_IT(&huart2, &rx_byte, 1);
+  portYIELD_FROM_ISR(woken);
 }
 
 /* an overrun or a framing error ends the reception, start it again */
@@ -106,12 +112,9 @@ void HAL_UART_ErrorCallback(UART_HandleTypeDef *huart)
     HAL_UART_Receive_IT(&huart2, &rx_byte, 1);
 }
 
-/* -1 when nothing came in */
-static int getc_nb(void)
+uint32_t shell_cancels(void)
 {
-  if (rx_in == rx_out)
-    return -1;
-  return rx[rx_out++ % sizeof rx];
+  return cancels;
 }
 
 static void cmd_help(void)
@@ -132,9 +135,6 @@ static void cmd_help(void)
 
 /* hysteresis either side of the trigger level */
 #define HYST_MV 50U
-
-static size_t grabbed;
-static bool grab_new; /* for shell_new_grab */
 
 #if SCOPE_GF2
 /* gf2's waveform viewer reads float arrays only, capture_buf is raw counts */
@@ -167,9 +167,12 @@ static void cmd_rate(const char *arg)
 {
   uint32_t hz = (uint32_t)strtoul(arg, NULL, 10);
 
+  /* not under a grab that is running */
+  app_capture_lock();
   if (hz > 0)
     capture_set_rate(hz);
   uint32_t rate = capture_rate_hz();
+  app_capture_unlock();
   printf("%lu Hz, %lu us for %u samples\n", (unsigned long)rate,
          (unsigned long)((uint64_t)CAPTURE_LEN * 1000000U / rate), CAPTURE_LEN);
 }
@@ -221,43 +224,24 @@ static void cmd_pre(const char *arg)
 static void cmd_grab(const char *arg)
 {
   size_t n = (size_t)strtoul(arg, NULL, 10);
-  if (repeatGrabEnable)
-    printf("Unable to start grab while repeat-grab is on");
-  else if (grabbing)
+  if (app_repeating())
+    printf("Unable to start grab while repeat-grab is on\n");
+  else if (grabbing || app_grab(n) < 0)
     printf("Unable to start grab, already running\n");
-  else {
-    setGrabSize(n);
-    taskGrab = true;
-  }
 }
 
-/* a whole dump is about 20 KB, near 2 s at 115200. it goes a few lines a
-   pass of main, as fast as tx empties */
-static size_t dump_at;
-
+/* a whole dump is about 20 KB, near 2 s at 115200. the grab task waits for
+   capture_buf meanwhile, and ctrl-c ends it early */
 static void cmd_dump(void)
 {
-  dump_at = 0;
-  state = DUMPING;
+  uint32_t c = cancels;
+
+  app_capture_lock();
+  size_t n = app_frame_len();
+  for (size_t i = 0; i < n && cancels == c; i++)
+    printf("%lu\n", (unsigned long)to_mv(capture_buf[i]));
+  app_capture_unlock();
 }
-
-static void dump_more(void)
-{
-  /* "4095\r\n" is the longest line */
-  while (dump_at < grabbed && tx_room() >= 6)
-    printf("%lu\n", (unsigned long)to_mv(capture_buf[dump_at++]));
-  if (dump_at == grabbed) {
-    state = IDLE;
-    printf("> ");
-  }
-}
-
-struct RepeatGrabConfig {
-  size_t n;
-  size_t delay;
-} RepeatSettings;
-
-static bool repeatEnabled = false;
 
 static void cmd_repeatGrab(const char *arg)
 {
@@ -265,7 +249,7 @@ static void cmd_repeatGrab(const char *arg)
   while (*arg == ' ')
     arg++;
   if (strncmp(arg, "off", 3) == 0) {
-    repeatGrabEnable = false;
+    app_repeat(0, 0);
     return;
   }
 
@@ -276,20 +260,18 @@ static void cmd_repeatGrab(const char *arg)
     n = CAPTURE_LEN;
 
   size_t d = (size_t)strtoul(nextArg, NULL, 10);
+  if (d == 0) {
+    printf("repeat-grab n d, d in ms, or repeat-grab off\n");
+    return;
+  }
 
   // if (n == 0 || n > CAPTURE_LEN)
   //   n = CAPTURE_LEN;
-  setGrabSize(n);
-  repeatGrabDelay = d * 1000;
-  repeatGrabEnable = true;
+  app_repeat(n, (uint32_t)d);
 }
 
 static void run(char *cmd)
 {
-  /* adc grabs into the same buffer */
-  if (strncmp(cmd, "adc", 3) == 0)
-    grabbed = 0;
-
   if (strcmp(cmd, "help") == 0)
     cmd_help();
   else if (strcmp(cmd, "adc") == 0)
@@ -309,80 +291,55 @@ static void run(char *cmd)
     cmd_repeatGrab(cmd + 11);
   else if (cmd[0] != '\0')
     printf("%s? try help\n", cmd);
-  /* a grab or a dump prints the prompt when it is over */
-  if (state == IDLE)
-    printf("> ");
+  printf("> ");
 }
 
 void shell_init(int32_t (*read)(void))
 {
   read_mv = read;
+  rx = xStreamBufferCreateStatic(sizeof rx_mem, 1, rx_mem, &rx_ctl);
   /* newlib holds a line until '\n'. the prompt and the backspace echo have
      none, and putc_raw buffers anyway */
   setvbuf(stdout, NULL, _IONBF, 0);
   HAL_UART_Receive_IT(&huart2, &rx_byte, 1);
-  printf("\nscope shell, type help\n> ");
 }
 
-bool shell_busy(void)
+static void take(int c)
 {
-  return state != IDLE;
-}
-
-bool shell_new_grab(void)
-{
-  bool b = grab_new;
-  grab_new = false;
-  return b;
-}
-
-size_t shell_frame_len(void)
-{
-  return state == IDLE ? grabbed : 0;
-}
-
-/* typed bytes wait in rx while a grab or a dump runs. otherwise it takes
-   all that came in since the last pass, so a slow pass loses nothing */
-void shell_poll(void)
-{
-  if (rx_cancel) {
-    /* ctrl-c ends a grab, a dump or the line being typed */
-    rx_cancel = false;
-    if (state == GRABBING) {
-      capture_abort();
-      grabbed = 0;
-    }
-    state = IDLE;
+  if (c == 0x03) {
+    /* the grab task and a dump watch cancels, this only drops the line */
     len = 0;
     printf("^C\n> ");
-  }
-
-  // if (state == GRABBING)
-  //   grab_done();
-  else if (state == DUMPING)
-    dump_more();
-
-  if (state == IDLE && rx_lost) {
-    /* what is in rx is the start of a line with its middle missing */
-    rx_lost = false;
-    rx_out = rx_in;
+  } else if (c == '\r' || c == '\n') {
+    printf("\n");
+    line[len] = '\0';
     len = 0;
-    printf("\ntyped too much while busy, input dropped\n> ");
+    run(line);
+  } else if ((c == '\b' || c == 0x7F) && len > 0) {
+    len--;
+    printf("\b \b");
+  } else if (c >= ' ' && c < 0x7F && len < sizeof line - 1) {
+    line[len++] = (char)c;
+    putchar(c);
   }
+}
 
-  int c;
-  while (state == IDLE && (c = getc_nb()) >= 0) {
-    if (c == '\r' || c == '\n') {
-      printf("\n");
-      line[len] = '\0';
+void shell_task(void)
+{
+  uint8_t in[16];
+
+  printf("\nscope shell, type help\n> ");
+  for (;;) {
+    size_t n = xStreamBufferReceive(rx, in, sizeof in, portMAX_DELAY);
+    if (rx_lost) {
+      /* what is in rx is the start of a line with its middle missing */
+      rx_lost = false;
+      xStreamBufferReset(rx);
       len = 0;
-      run(line);
-    } else if ((c == '\b' || c == 0x7F) && len > 0) {
-      len--;
-      printf("\b \b");
-    } else if (c >= ' ' && c < 0x7F && len < sizeof line - 1) {
-      line[len++] = (char)c;
-      putc_raw((char)c);
+      printf("\ntyped too much while busy, input dropped\n> ");
+      continue;
     }
+    for (size_t i = 0; i < n; i++)
+      take(in[i]);
   }
 }

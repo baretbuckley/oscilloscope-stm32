@@ -55,14 +55,20 @@ struct capture_time {
 int capture_run(const struct capture_trig *t, size_t n, size_t *at,
                 struct capture_time *tm);
 
-/* capture_run in two halves, so main can do other work meanwhile.
+/* capture_run in two halves, so a task can do other work meanwhile.
    capture_start starts a run: 0, or -1 when one is already going or the
    dma would not start. capture_poll returns CAPTURE_RUNNING until the run
    is over, then what capture_run would. without SCOPE_IRQ each call is one
-   look at the dma, so call it on every pass of main */
+   look at the dma, so call it as often as you can. one task at a time:
+   app_capture_lock */
 #define CAPTURE_RUNNING 2
 int capture_start(const struct capture_trig *t, size_t n);
 int capture_poll(size_t *at, struct capture_time *tm);
+/* between capture_polls. with SCOPE_IRQ the calling task sleeps until the
+   dma interrupt has finished the run, or ms passes. without, it sleeps a
+   tick at rates up to 1 Msps and returns at once above that, where every
+   look at the dma counts and the polling task keeps the cpu */
+void capture_wait(uint32_t ms);
 /* end a run early, capture_buf holds nothing useful after */
 void capture_abort(void);
 

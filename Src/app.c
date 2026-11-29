@@ -2,11 +2,16 @@
 
 #include <stdio.h>
 
+#include "FreeRTOS.h"
+#include "queue.h"
+#include "semphr.h"
+#include "task.h"
+
 #include "Adafruit_ST7735_API.h"
 #include "Adafruit_TFTShield18_API.h"
 #include "Adafruit_TFTShield18_Macros.h"
+#include "app_freertos.h"
 #include "capture.h"
-#include "cycles.h"
 #include "dwt_module.h"
 #include "grab.h"
 #include "graph.h"
@@ -22,13 +27,145 @@
 extern I2C_HandleTypeDef hi2c1;
 extern SPI_HandleTypeDef hspi2;
 
-bool taskBuildGraph = false;
-bool taskDisplayGraph = false;
-bool taskReceiveInput = true;
-bool taskGrab = false;
+/* capture_buf, the adc and its dma */
+static SemaphoreHandle_t capture_lock;
+static StaticSemaphore_t capture_lock_mem;
 
-bool repeatGrabEnable = false;
-size_t repeatGrabDelay = 0;
+/* grab requests from the shell, the sample count of each */
+static QueueHandle_t grab_q;
+static StaticQueue_t grab_q_mem;
+static uint8_t grab_q_items[sizeof(size_t)];
+
+/* repeat-grab, 0 ms when off */
+static volatile size_t repeat_n;
+static volatile uint32_t repeat_ms;
+
+/* the longest repeat-grab period, a day, so it fits the tick count */
+#define REPEAT_MAX_MS (24U * 60U * 60U * 1000U)
+/* the shell and the display get at least this between repeat grabs, even
+   when a grab takes longer than the period */
+#define REPEAT_GAP_MS 5U
+
+/* false once adc or a failed grab took capture_buf, until the next grab */
+static bool frame_ok;
+
+void app_capture_lock(void)
+{
+  xSemaphoreTake(capture_lock, portMAX_DELAY);
+}
+
+void app_capture_unlock(void)
+{
+  xSemaphoreGive(capture_lock);
+}
+
+static int32_t adc_read_mv(void)
+{
+  uint32_t sum = 0;
+
+  app_capture_lock();
+  if (capture_run(NULL, ADC_AVERAGE, NULL, NULL) < 0)
+    Error_Handler();
+  for (uint32_t i = 0; i < ADC_AVERAGE; i++)
+    sum += capture_buf[i];
+  frame_ok = false;
+  app_capture_unlock();
+
+  return __HAL_ADC_CALC_DATA_TO_VOLTAGE(VDDA_APPLI, sum / ADC_AVERAGE,
+                                        ADC_RESOLUTION_12B);
+}
+
+void app_init(void)
+{
+  capture_lock = xSemaphoreCreateMutexStatic(&capture_lock_mem);
+  grab_q = xQueueCreateStatic(1, sizeof(size_t), grab_q_items, &grab_q_mem);
+  shell_init(adc_read_mv);
+  DWT_Init();
+}
+
+int app_grab(size_t n)
+{
+  return xQueueSend(grab_q, &n, 0) == pdPASS ? 0 : -1;
+}
+
+void app_repeat(size_t n, uint32_t ms)
+{
+  if (ms > REPEAT_MAX_MS)
+    ms = REPEAT_MAX_MS;
+  repeat_n = n;
+  repeat_ms = ms;
+  /* the first one now, the grab task times the rest */
+  if (ms > 0)
+    xQueueOverwrite(grab_q, &n);
+}
+
+bool app_repeating(void)
+{
+  return repeat_ms > 0;
+}
+
+size_t app_frame_len(void)
+{
+  return frame_ok ? grabbedSize() : 0;
+}
+
+/* one grab, start to printed result. false when it failed or ctrl-c
+   stopped it */
+static bool grab(size_t n)
+{
+  int got = 0;
+
+  app_capture_lock();
+  /* after the lock, so a ctrl-c that ended a dump does not end this too */
+  uint32_t cancels = shell_cancels();
+  setGrabSize(n);
+  startGrab();
+  while (grabbing) {
+    if (shell_cancels() != cancels)
+      capture_abort();
+    got = pollGrabDone();
+    if (grabbing)
+      capture_wait(10);
+  }
+  frame_ok = got == 0 && shell_cancels() == cancels;
+  app_capture_unlock();
+  return frame_ok;
+}
+
+void app_grab_task(void)
+{
+  TickType_t last = xTaskGetTickCount();
+
+  for (;;) {
+    TickType_t wait = portMAX_DELAY;
+    if (repeat_ms > 0) {
+      TickType_t due = last + pdMS_TO_TICKS(repeat_ms);
+      TickType_t now = xTaskGetTickCount();
+      wait = (int32_t)(due - now) > 0 ? due - now : 0;
+      /* a grab longer than the period must not leave the lower tasks
+         nothing: the mutex goes to whoever takes it first, which would be
+         this task again */
+      if (wait < pdMS_TO_TICKS(REPEAT_GAP_MS))
+        wait = pdMS_TO_TICKS(REPEAT_GAP_MS);
+    }
+
+    size_t n;
+    if (xQueueReceive(grab_q, &n, wait) != pdPASS) {
+      /* repeat-grab went off while this waited */
+      if (repeat_ms == 0)
+        continue;
+      n = repeat_n;
+      printf("grabbing\n");
+    }
+    last = xTaskGetTickCount();
+    if (grab(n)) {
+      shell_grabbed();
+      xTaskNotifyGive((TaskHandle_t)displayHandle);
+    }
+  }
+}
+
+#if SCOPE_TFT
 
 static const uint16_t GRAPH_COLORS[NUM_GRAPH_COLORS] = {
   0xf986, // R-31, G-12, B-6
@@ -37,29 +174,13 @@ static const uint16_t GRAPH_COLORS[NUM_GRAPH_COLORS] = {
   0Xffff, // White
 };
 
-static uint32_t inputPollTime;
+/* the display task's, the buttons set them */
+static bool taskBuildGraph = false;
+static bool taskDisplayGraph = false;
+static TickType_t inputPollTime;
 static uint16_t colorIdx = 0;
 static bool buttonHold = false;
-static uint32_t lastGrabRepeat;
 
-/* the shield answered. with SCOPE_TFT off, or no shield on the board, the
-   loop runs the shell and grabs only */
-static bool display_ok;
-
-static int32_t adc_read_mv(void)
-{
-  uint32_t sum = 0;
-
-  if (capture_run(NULL, ADC_AVERAGE, NULL, NULL) < 0)
-    Error_Handler();
-  for (uint32_t i = 0; i < ADC_AVERAGE; i++)
-    sum += capture_buf[i];
-
-  return __HAL_ADC_CALC_DATA_TO_VOLTAGE(VDDA_APPLI, sum / ADC_AVERAGE,
-                                        ADC_RESOLUTION_12B);
-}
-
-#if SCOPE_TFT
 /* the shield and the screen. false when the shield does not answer */
 static bool display_start(void)
 {
@@ -76,11 +197,11 @@ static bool display_start(void)
   printf("TFT shield initialized successfully!\n\r");
 
   TFTShield18_tftReset(true);
-  DWT_delayMs(100);
+  vTaskDelay(pdMS_TO_TICKS(100));
   Display_create(&hspi2, DISP_CS_Pin, DISP_CS_GPIO_Port, DISP_DCX_SEL_Pin,
                  DISP_DCX_SEL_GPIO_Port);
   Display_init(INITR_BLACKTAB);
-  DWT_delayMs(100);
+  vTaskDelay(pdMS_TO_TICKS(100));
   Display_setRotation(1);
   Display_fillScreen(ST77XX_GREEN);
   TFTShield18_setBacklight(TFTSHIELD_BACKLIGHT_ON);
@@ -88,29 +209,9 @@ static bool display_start(void)
   setVoltRange(0, 4000);
   setTimeDomain(0.0, 1.0);
   resetDisplay();
-
-  inputPollTime = HAL_GetTick();
-  DWT_delayMs(100);
-
-  printf("Time:\n");
-  printf("input time: %li %li\n", HAL_GetTick(), inputPollTime);
   setGraphColor(GRAPH_COLORS[colorIdx]);
   return true;
 }
-#endif
-
-void app_init(void)
-{
-  shell_init(adc_read_mv);
-  DWT_Init();
-#if SCOPE_TFT
-  display_ok = display_start();
-  if (!display_ok)
-    printf("no TFT shield, running the shell only\n> ");
-#endif
-  lastGrabRepeat = HAL_GetTick();
-}
-
 static void read_buttons(void)
 {
   uint32_t input = TFTShield18_readButtons();
@@ -147,62 +248,53 @@ static void read_buttons(void)
   }
   if (receivedInput) {
     taskBuildGraph = true;
-    inputPollTime += 100;
+    inputPollTime += pdMS_TO_TICKS(100);
   } else {
-    inputPollTime += 20;
+    inputPollTime += pdMS_TO_TICKS(20);
   }
 }
 
-void app_loop(void)
+static void run_display(void)
 {
-  if (grabbing) {
-    pollGrabDone();
-    if (!grabbing)
+  inputPollTime = xTaskGetTickCount();
+
+  for (;;) {
+    TickType_t now = xTaskGetTickCount();
+    TickType_t wait =
+        (int32_t)(inputPollTime - now) > 0 ? inputPollTime - now : 0;
+    if (ulTaskNotifyTake(pdTRUE, wait) > 0)
       taskBuildGraph = true;
-  } else {
-    shell_poll();
-  }
+    if ((int32_t)(xTaskGetTickCount() - inputPollTime) >= 0)
+      read_buttons();
 
-  /* during a grab or a dump capture_buf is the dma's ring and every pass
-     of main counts, so the display tasks wait */
-  bool idle = !shell_busy();
-
-  if (repeatGrabEnable && idle) {
-    uint32_t curr = cycles_to_us(cycles_now());
-    if (curr - lastGrabRepeat > repeatGrabDelay) {
-      lastGrabRepeat = curr;
-      if (grabbing) {
-        printf("Error attempting to repeat grab before previous finished\n");
-      } else {
-        printf("grabbing\n");
-        taskGrab = true;
-      }
+    if (taskBuildGraph) {
+      taskBuildGraph = false;
+      /* waits for a grab or a dump to finish with capture_buf */
+      app_capture_lock();
+      buildGraph(capture_buf, app_frame_len());
+      app_capture_unlock();
+      taskDisplayGraph = true;
+    }
+    if (taskDisplayGraph) {
+      taskDisplayGraph = false;
+      displayGraph();
     }
   }
-
-  if (!grabbing && idle && taskGrab) {
-    startGrab();
-    taskGrab = false;
-  }
-
-  if (display_ok && idle && !grabbing && taskBuildGraph) {
-    taskBuildGraph = false;
-    buildGraph(capture_buf, grabbedSize());
-    taskDisplayGraph = true;
-  }
-  if (display_ok && idle && !grabbing && taskDisplayGraph) {
-    taskDisplayGraph = false;
-    displayGraph();
-  }
-  if (HAL_GetTick() > inputPollTime)
-    taskReceiveInput = true;
-  if (display_ok && taskReceiveInput) {
-    taskReceiveInput = false;
-    read_buttons();
-  }
-
-#if SCOPE_IRQ
-  /* sleep until a byte in or out, the dma or the 1 ms tick wakes it */
-  __WFI();
+}
 #endif
+
+/* the buttons every 20 ms, 100 ms after a press, and a redraw after each
+   grab. with SCOPE_TFT off or no shield on the board the task stops here
+   and the rest runs on. it stays suspended rather than deleted, so the
+   grab task's notifications still have somewhere to go */
+void app_display_task(void)
+{
+#if SCOPE_TFT
+  if (!display_start())
+    printf("no TFT shield, running the shell only\n> ");
+  else
+    run_display();
+#endif
+  for (;;)
+    vTaskSuspend(NULL);
 }

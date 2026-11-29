@@ -3,25 +3,38 @@
 
 #include <stdbool.h>
 #include <stddef.h>
+#include <stdint.h>
 
-/* the scope on top of what CubeMX sets up. main.c calls these from its
-   USER CODE blocks and holds nothing else, so a regenerate never touches
-   them */
+/* the scope on top of what CubeMX sets up. CubeMX creates the shell, grab
+   and display tasks in app_freertos.c, and their bodies call shell_task,
+   app_grab_task and app_display_task from USER CODE blocks, so a
+   regenerate never touches them */
 
-/* after the MX_*_Init calls. without the tft shield, or with SCOPE_TFT
-   off, the shell and grabs run and the display tasks stay off */
+/* the locks and queues, from MX_FREERTOS_Init before the scheduler starts */
 void app_init(void);
 
-/* one pass of main's loop */
-void app_loop(void);
+/* the grab task: one grab per request, or one every repeat-grab period */
+void app_grab_task(void);
 
-/* the loop's tasks, the shell sets some of them */
-extern bool taskBuildGraph;
-extern bool taskDisplayGraph;
-extern bool taskReceiveInput;
-extern bool taskGrab;
+/* the display task: buttons and the graph. it ends when the shield does
+   not answer */
+void app_display_task(void);
 
-extern bool repeatGrabEnable;
-extern size_t repeatGrabDelay;
+/* capture_buf, ADC1 and its dma belong to the task holding this */
+void app_capture_lock(void);
+void app_capture_unlock(void);
+
+/* ask the grab task for a grab of n samples. -1 when one is already
+   waiting */
+int app_grab(size_t n);
+
+/* grab n samples every ms milliseconds, start to start, with at least a
+   few ms between the end of one and the next. ms 0 stops */
+void app_repeat(size_t n, uint32_t ms);
+bool app_repeating(void);
+
+/* the last grab is capture_buf[0..app_frame_len()). 0 after adc, ctrl-c or
+   a failed grab. read it with the capture lock held */
+size_t app_frame_len(void);
 
 #endif
