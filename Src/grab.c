@@ -2,6 +2,7 @@
 #include <stdbool.h>
 #include <stdio.h>
 #include <stdint.h>
+#include <string.h>
 
 #include <grab.h>
 #include <capture.h>
@@ -9,7 +10,35 @@
 #include <main.h>
 #include <cycles.h>
 
+#include "FreeRTOS.h"
+#include "semphr.h"
+
 bool grabbing;
+
+
+struct GrabbedData grab_data = {
+    0,
+    {0},
+};
+
+static SemaphoreHandle_t grab_data_lock;
+static StaticSemaphore_t grab_data_lock_mem;
+
+
+void initGrabData() {
+    grab_data_lock = xSemaphoreCreateMutexStatic(&grab_data_lock_mem);
+}
+
+struct GrabbedData *lockGrabData() {
+    xSemaphoreTake(grab_data_lock, portMAX_DELAY);
+    return &grab_data;
+}
+
+void releaseGrabData() {
+    xSemaphoreGive(grab_data_lock);
+}
+
+
 
 
 static uint32_t to_mv(uint32_t raw)
@@ -31,7 +60,7 @@ int setGrabSize(size_t n) {
     return 0;
 }
 
-size_t grabbedSize()
+size_t activeGrabSize()
 {
   return grabbing ? 0 : grab_n;
 }
@@ -95,11 +124,25 @@ int pollGrabDone() {
             last = i;
         }
     }
-    uint32_t stats = cycles_now() - c;
+    uint32_t stats_end = cycles_now();
+    uint32_t stats = stats_end - c;
+
+    // Copy capture result to 
+    struct GrabbedData *data = lockGrabData();
+    // memcpy(data, capture_buf, n);
+    data->len = n;
+    for (int i = 0; i < n; i++) data->data[i] = capture_buf[i];
+    releaseGrabData();
+
+    uint32_t dataCpy = cycles_now() - stats_end;
+    
+
+
 
     printf("%u samples at %lu Hz, %lu us\n", (unsigned)n, (unsigned long)rate,
            (unsigned long)((unsigned long)n * 1000000U / rate));
-    // if (got > 0)
+    printf("Took %luus to copy data\n", cycles_to_us(dataCpy));
+           // if (got > 0)
     //     printf("triggered at sample %u\n", (unsigned)at);
     // else if (trig_on)
     //     printf("no trigger in %u ms, took it anyway\n", CAPTURE_AUTO_MS);

@@ -140,7 +140,7 @@ void buildGraph(uint16_t *data, uint32_t len) {
         if (gHeight >= GRAPH_HEIGHT) 
             gHeight = GRAPH_HEIGHT-1;
         if (gIdx >= GRAPH_WIDTH) continue;
-        graphBitmap[gHeight][gIdx/8] |= 1 << (gIdx%8);
+        graphBitmap[gHeight][gIdx/8] |= 0x80 >> (gIdx%8);
     }
 }
 

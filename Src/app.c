@@ -79,6 +79,7 @@ void app_init(void)
 {
   capture_lock = xSemaphoreCreateMutexStatic(&capture_lock_mem);
   grab_q = xQueueCreateStatic(1, sizeof(size_t), grab_q_items, &grab_q_mem);
+  initGrabData();
   shell_init(adc_read_mv);
   DWT_Init();
 }
@@ -106,7 +107,7 @@ bool app_repeating(void)
 
 size_t app_frame_len(void)
 {
-  return frame_ok ? grabbedSize() : 0;
+  return frame_ok ? activeGrabSize() : 0;
 }
 
 /* one grab, start to printed result. false when it failed or ctrl-c
@@ -270,9 +271,11 @@ static void run_display(void)
     if (taskBuildGraph) {
       taskBuildGraph = false;
       /* waits for a grab or a dump to finish with capture_buf */
-      app_capture_lock();
-      buildGraph(capture_buf, app_frame_len());
-      app_capture_unlock();
+      struct GrabbedData *grab_data = lockGrabData();
+      // app_capture_lock();
+      buildGraph(grab_data->data, grab_data->len);
+      // app_capture_unlock();
+      releaseGrabData();
       taskDisplayGraph = true;
     }
     if (taskDisplayGraph) {
