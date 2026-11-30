@@ -31,6 +31,14 @@ extern SPI_HandleTypeDef hspi2;
 static SemaphoreHandle_t capture_lock;
 static StaticSemaphore_t capture_lock_mem;
 
+// Semaphore flag for enabling input to be read, operated by input_timer 
+static SemaphoreHandle_t input_flag = NULL;
+static StaticSemaphore_t input_flag_mem;
+
+// Semaphore flag for enabling display to rebuild and redisplay 
+static SemaphoreHandle_t display_flag = NULL;
+static StaticSemaphore_t display_flag_mem;
+
 /* grab requests from the shell, the sample count of each */
 static QueueHandle_t grab_q;
 static StaticQueue_t grab_q_mem;
@@ -59,6 +67,26 @@ void app_capture_unlock(void)
   xSemaphoreGive(capture_lock);
 }
 
+void app_trigger_input_poll(void) 
+{
+  xSemaphoreGive(input_flag);
+}
+
+void app_wait_input_poll_trigger(void)
+{
+  xSemaphoreTake(input_flag, portMAX_DELAY);
+}
+
+void app_trigger_display(void) 
+{
+  xSemaphoreGive(display_flag);
+}
+
+void app_wait_display_trigger(void)
+{
+  xSemaphoreTake(display_flag, portMAX_DELAY);
+}
+
 static int32_t adc_read_mv(void)
 {
   uint32_t sum = 0;
@@ -78,7 +106,10 @@ static int32_t adc_read_mv(void)
 void app_init(void)
 {
   capture_lock = xSemaphoreCreateMutexStatic(&capture_lock_mem);
+  input_flag = xSemaphoreCreateBinaryStatic(&input_flag_mem);
+  display_flag = xSemaphoreCreateBinaryStatic(&display_flag_mem);
   grab_q = xQueueCreateStatic(1, sizeof(size_t), grab_q_items, &grab_q_mem);
+  osTimerStart(inputDelayTimerHandle, 100);
   initGrabData();
   shell_init(adc_read_mv);
   DWT_Init();
@@ -241,6 +272,7 @@ static void read_buttons(void)
   if (!(input & TFTSHIELD_BUTTON_1)) {
     if (!buttonHold) {
       setGraphColor(GRAPH_COLORS[(++colorIdx) % NUM_GRAPH_COLORS]);
+      xTaskNotifyGive((TaskHandle_t)displayHandle);
       taskDisplayGraph = true;
     }
     buttonHold = true;
@@ -248,27 +280,34 @@ static void read_buttons(void)
     buttonHold = false;
   }
   if (receivedInput) {
+    xTaskNotifyGive((TaskHandle_t)displayHandle);
     taskBuildGraph = true;
-    inputPollTime += pdMS_TO_TICKS(100);
+    // inputPollTime += pdMS_TO_TICKS(100);
   } else {
-    inputPollTime += pdMS_TO_TICKS(20);
+    // inputPollTime += pdMS_TO_TICKS(20);
   }
 }
+
+
 
 static void run_display(void)
 {
   inputPollTime = xTaskGetTickCount();
 
   for (;;) {
-    TickType_t now = xTaskGetTickCount();
-    TickType_t wait =
-        (int32_t)(inputPollTime - now) > 0 ? inputPollTime - now : 0;
-    if (ulTaskNotifyTake(pdTRUE, wait) > 0)
+    // TEMP FIX wait system broke when moved input to different task
+    // Will fix with notification framework for all dependant tasks
+
+    // TickType_t now = xTaskGetTickCount();
+    // TickType_t wait =
+    //     (int32_t)(inputPollTime - now) > 0 ? inputPollTime - now : 0;
+    if (ulTaskNotifyTake(pdTRUE, portMAX_DELAY) > 0)
       taskBuildGraph = true;
-    if ((int32_t)(xTaskGetTickCount() - inputPollTime) >= 0)
-      read_buttons();
+    // if ((int32_t)(xTaskGetTickCount() - inputPollTime) >= 0)
+    //   read_buttons();
 
     if (taskBuildGraph) {
+    
       taskBuildGraph = false;
       /* waits for a grab or a dump to finish with capture_buf */
       struct GrabbedData *grab_data = lockGrabData();
@@ -300,4 +339,17 @@ void app_display_task(void)
 #endif
   for (;;)
     vTaskSuspend(NULL);
+}
+
+// Read and handle user display input when requested by input_flag
+// input_flag is periodically triggered by input_timer
+void app_input_task(void) {
+#if SCOPE_TFT
+  for (;;) {
+    app_wait_input_poll_trigger();
+    read_buttons();
+  }
+#else
+  for (;;) vTaskSuspend(NULL);
+#endif
 }

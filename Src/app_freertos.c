@@ -24,6 +24,8 @@
 /* USER CODE BEGIN Includes */
 #include "app.h"
 #include "shell.h"
+
+#include <stdio.h>
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -65,6 +67,18 @@ const osThreadAttr_t display_attributes = {
   .name = "display",
   .priority = (osPriority_t) osPriorityNormal,
   .stack_size = 1024 * 4
+};
+/* Definitions for input */
+osThreadId_t inputHandle;
+const osThreadAttr_t input_attributes = {
+  .name = "input",
+  .priority = (osPriority_t) osPriorityNormal,
+  .stack_size = 128 * 4
+};
+/* Definitions for inputDelayTimer */
+osTimerId_t inputDelayTimerHandle;
+const osTimerAttr_t inputDelayTimer_attributes = {
+  .name = "inputDelayTimer"
 };
 
 /* Private function prototypes -----------------------------------------------*/
@@ -112,7 +126,6 @@ void vApplicationStackOverflowHook(xTaskHandle xTask, char *pcTaskName)
   */
 void MX_FREERTOS_Init(void) {
   /* USER CODE BEGIN Init */
-  app_init();
   /* USER CODE END Init */
 
   /* USER CODE BEGIN RTOS_MUTEX */
@@ -122,6 +135,8 @@ void MX_FREERTOS_Init(void) {
   /* USER CODE BEGIN RTOS_SEMAPHORES */
   /* add semaphores, ... */
   /* USER CODE END RTOS_SEMAPHORES */
+  /* creation of inputDelayTimer */
+  inputDelayTimerHandle = osTimerNew(input_timer_callback, osTimerPeriodic, NULL, &inputDelayTimer_attributes);
 
   /* USER CODE BEGIN RTOS_TIMERS */
   /* start timers, add new ones, ... */
@@ -139,12 +154,17 @@ void MX_FREERTOS_Init(void) {
   /* creation of display */
   displayHandle = osThreadNew(StartDisplay, NULL, &display_attributes);
 
+  /* creation of input */
+  inputHandle = osThreadNew(StartInput, NULL, &input_attributes);
+
   /* USER CODE BEGIN RTOS_THREADS */
   /* add threads, ... */
   /* USER CODE END RTOS_THREADS */
 
   /* USER CODE BEGIN RTOS_EVENTS */
   /* add events, ... */
+  app_init();
+
   /* USER CODE END RTOS_EVENTS */
 
 }
@@ -188,6 +208,28 @@ void StartDisplay(void *argument)
   /* USER CODE BEGIN display */
   app_display_task();
   /* USER CODE END display */
+}
+
+/* USER CODE BEGIN Header_StartInput */
+/**
+* @brief Function implementing the input thread.
+* @param argument: Not used
+* @retval None
+*/
+/* USER CODE END Header_StartInput */
+void StartInput(void *argument)
+{
+  /* USER CODE BEGIN input */
+  app_input_task();
+  /* USER CODE END input */
+}
+
+/* input_timer_callback function */
+void input_timer_callback(void *argument)
+{
+  /* USER CODE BEGIN input_timer_callback */
+  app_trigger_input_poll();
+  /* USER CODE END input_timer_callback */
 }
 
 /* Private application code --------------------------------------------------*/

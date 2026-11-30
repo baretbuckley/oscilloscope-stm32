@@ -10,15 +10,21 @@
    app_grab_task and app_display_task from USER CODE blocks, so a
    regenerate never touches them */
 
+/* Trigger input task to poll for user input from TFT shield */
+void app_trigger_input_poll(void);
+
 /* the locks and queues, from MX_FREERTOS_Init before the scheduler starts */
 void app_init(void);
 
 /* the grab task: one grab per request, or one every repeat-grab period */
 void app_grab_task(void);
 
-/* the display task: buttons and the graph. it ends when the shield does
+/* the display task: operates displaying the graph. it ends when the shield does
    not answer */
 void app_display_task(void);
+
+/* Polls input on TFT shiels */
+void app_input_task(void);
 
 /* capture_buf, ADC1 and its dma belong to the task holding this */
 void app_capture_lock(void);
@@ -36,5 +42,6 @@ bool app_repeating(void);
 /* the last grab is capture_buf[0..app_frame_len()). 0 after adc, ctrl-c or
    a failed grab. read it with the capture lock held */
 size_t app_frame_len(void);
+
 
 #endif
