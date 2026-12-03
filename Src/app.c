@@ -3,6 +3,7 @@
 #include <stdio.h>
 
 #include "FreeRTOS.h"
+#include "cycles.h"
 #include "queue.h"
 #include "semphr.h"
 #include "task.h"
@@ -31,13 +32,9 @@ extern SPI_HandleTypeDef hspi2;
 static SemaphoreHandle_t capture_lock;
 static StaticSemaphore_t capture_lock_mem;
 
-// Semaphore flag for enabling input to be read, operated by input_timer 
-static SemaphoreHandle_t input_flag = NULL;
-static StaticSemaphore_t input_flag_mem;
-
 // Semaphore flag for enabling display to rebuild and redisplay 
-static SemaphoreHandle_t display_flag = NULL;
-static StaticSemaphore_t display_flag_mem;
+bool flagBuildGraph = false;
+bool flagDisplayGraph = false;
 
 /* grab requests from the shell, the sample count of each */
 static QueueHandle_t grab_q;
@@ -69,22 +66,32 @@ void app_capture_unlock(void)
 
 void app_trigger_input_poll(void) 
 {
-  xSemaphoreGive(input_flag);
+  xTaskNotifyGive((TaskHandle_t)inputHandle);
 }
 
-void app_wait_input_poll_trigger(void)
+void app_wait_input_poll(void)
 {
-  xSemaphoreTake(input_flag, portMAX_DELAY);
+  ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
 }
 
 void app_trigger_display(void) 
 {
-  xSemaphoreGive(display_flag);
+  flagDisplayGraph = true;
+  xTaskNotifyGive((TaskHandle_t)displayHandle);
+  // xSemaphoreGive(display_flag);
+}
+
+void app_trigger_graph_build(void) 
+{
+  flagBuildGraph = true;
+  xTaskNotifyGive((TaskHandle_t)displayHandle);
 }
 
 void app_wait_display_trigger(void)
 {
-  xSemaphoreTake(display_flag, portMAX_DELAY);
+  ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+  if (!flagDisplayGraph && !flagBuildGraph)
+    printf("display task woke up without a trigger\n");
 }
 
 static int32_t adc_read_mv(void)
@@ -106,8 +113,6 @@ static int32_t adc_read_mv(void)
 void app_init(void)
 {
   capture_lock = xSemaphoreCreateMutexStatic(&capture_lock_mem);
-  input_flag = xSemaphoreCreateBinaryStatic(&input_flag_mem);
-  display_flag = xSemaphoreCreateBinaryStatic(&display_flag_mem);
   grab_q = xQueueCreateStatic(1, sizeof(size_t), grab_q_items, &grab_q_mem);
   osTimerStart(inputDelayTimerHandle, 100);
   initGrabData();
@@ -192,7 +197,7 @@ void app_grab_task(void)
     last = xTaskGetTickCount();
     if (grab(n)) {
       shell_grabbed();
-      xTaskNotifyGive((TaskHandle_t)displayHandle);
+      app_trigger_graph_build();
     }
   }
 }
@@ -207,8 +212,8 @@ static const uint16_t GRAPH_COLORS[NUM_GRAPH_COLORS] = {
 };
 
 /* the display task's, the buttons set them */
-static bool taskBuildGraph = false;
-static bool taskDisplayGraph = false;
+// static bool taskBuildGraph = false;
+// static bool taskDisplayGraph = false;
 static TickType_t inputPollTime;
 static uint16_t colorIdx = 0;
 static bool buttonHold = false;
@@ -272,16 +277,14 @@ static void read_buttons(void)
   if (!(input & TFTSHIELD_BUTTON_1)) {
     if (!buttonHold) {
       setGraphColor(GRAPH_COLORS[(++colorIdx) % NUM_GRAPH_COLORS]);
-      xTaskNotifyGive((TaskHandle_t)displayHandle);
-      taskDisplayGraph = true;
+      app_trigger_display();
     }
     buttonHold = true;
   } else {
     buttonHold = false;
   }
   if (receivedInput) {
-    xTaskNotifyGive((TaskHandle_t)displayHandle);
-    taskBuildGraph = true;
+    app_trigger_graph_build();
     // inputPollTime += pdMS_TO_TICKS(100);
   } else {
     // inputPollTime += pdMS_TO_TICKS(20);
@@ -301,25 +304,32 @@ static void run_display(void)
     // TickType_t now = xTaskGetTickCount();
     // TickType_t wait =
     //     (int32_t)(inputPollTime - now) > 0 ? inputPollTime - now : 0;
-    if (ulTaskNotifyTake(pdTRUE, portMAX_DELAY) > 0)
-      taskBuildGraph = true;
+    // if (ulTaskNotifyTake(pdTRUE, portMAX_DELAY) > 0)
+    //   taskBuildGraph = true;
     // if ((int32_t)(xTaskGetTickCount() - inputPollTime) >= 0)
     //   read_buttons();
 
-    if (taskBuildGraph) {
+    app_wait_display_trigger();
+    printf("display task woke up\n");
+
+    if (flagBuildGraph) {
     
-      taskBuildGraph = false;
       /* waits for a grab or a dump to finish with capture_buf */
       struct GrabbedData *grab_data = lockGrabData();
       // app_capture_lock();
+      uint32_t start = cycles_now();
       buildGraph(grab_data->data, grab_data->len);
+      printf("buildGraph took %lu cycles\n", (unsigned long)(cycles_to_us(cycles_now() - start)));
       // app_capture_unlock();
       releaseGrabData();
-      taskDisplayGraph = true;
+      flagBuildGraph = false;
+      flagDisplayGraph = true;
     }
-    if (taskDisplayGraph) {
-      taskDisplayGraph = false;
+    if (flagDisplayGraph) {
+      uint32_t start = cycles_now();
       displayGraph();
+      printf("displayGraph took %lu cycles\n", (unsigned long)(cycles_to_us(cycles_now() - start)));
+      flagDisplayGraph = false;
     }
   }
 }
@@ -346,10 +356,10 @@ void app_display_task(void)
 void app_input_task(void) {
 #if SCOPE_TFT
   for (;;) {
-    app_wait_input_poll_trigger();
+    app_wait_input_poll();
     read_buttons();
   }
-#else
+#else 
   for (;;) vTaskSuspend(NULL);
 #endif
 }
