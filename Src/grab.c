@@ -9,6 +9,7 @@
 #include <shell.h>
 #include <main.h>
 #include <cycles.h>
+#include <data.h>
 
 #include "FreeRTOS.h"
 #include "semphr.h"
@@ -127,12 +128,13 @@ int pollGrabDone() {
     uint32_t stats_end = cycles_now();
     uint32_t stats = stats_end - c;
 
-    // Copy capture result to 
-    struct GrabbedData *data = lockGrabData();
-    // memcpy(data, capture_buf, n);
-    data->len = n;
-    for (int i = 0; i < n; i++) data->data[i] = capture_buf[i];
-    releaseGrabData();
+    // // Copy capture result to 
+    // struct GrabbedData *data = lockGrabData();
+    // // memcpy(data, capture_buf, n);
+    // data->len = n;
+    // for (int i = 0; i < n; i++) data->data[i] = capture_buf[i];
+    // releaseGrabData();
+    process_capture(capture_buf, n);
 
     uint32_t dataCpy = cycles_now() - stats_end;
     
@@ -141,7 +143,7 @@ int pollGrabDone() {
 
     printf("%u samples at %lu Hz, %lu us\n", (unsigned)n, (unsigned long)rate,
            (unsigned long)((unsigned long)n * 1000000U / rate));
-    printf("Took %luus to copy data\n", cycles_to_us(dataCpy));
+    printf("Took %luus to process data\n", cycles_to_us(dataCpy));
            // if (got > 0)
     //     printf("triggered at sample %u\n", (unsigned)at);
     // else if (trig_on)
