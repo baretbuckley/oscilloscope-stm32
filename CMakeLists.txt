@@ -53,6 +53,7 @@ target_sources(${CMAKE_PROJECT_NAME} PRIVATE
     Src/trigger.c
     Src/graph.c
     Src/grab.c
+    Src/data.c
     
 
     ${CMAKE_CURRENT_SOURCE_DIR}/Src/graphics/Adafruit_GFX.cpp

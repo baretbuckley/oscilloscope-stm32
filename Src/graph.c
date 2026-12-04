@@ -123,18 +123,20 @@ uint32_t mapIdx(float val, uint16_t range) {
     return roundf((val-xAxis.min)/(xAxis.max-xAxis.min) * range);
 }
 
-void buildGraph(uint16_t *data, uint32_t len) {
+void buildGraph(uint16_t *data, uint32_t len, uint32_t rotation) {
+
     // reset graph
     for (int x = 0; x < GRAPH_WIDTH; x++) 
         for (int y = 0; y < GRAPH_HEIGHT; y++)
             graphBitmap[y][x] = GRAPH_BKG_COLOR;
 
-    uint32_t from = ((uint32_t)(displayOffset) * len) >> 15;
-    
-    uint32_t to = ((uint32_t)(displayOffset+displayWidth) * len) >> 15;
+    uint32_t from = (((uint32_t)(displayOffset) * len) >> 15) + rotation;
+    uint32_t to = (((uint32_t)(displayOffset+displayWidth) * len) >> 15) + rotation;
+
 
     for (int i = from; i < to; i++) {
-        uint32_t gHeight = (uint32_t)(data[i] - voltMin) * GRAPH_HEIGHT / voltMax; 
+        uint32_t data_idx = (i>=len)? i-len : i;
+        uint32_t gHeight = (uint32_t)(data[data_idx] - voltMin) * GRAPH_HEIGHT / voltMax; 
         uint32_t gIdx = (uint32_t)(i - from) * GRAPH_WIDTH / (to - from);
 
         if (gHeight >= GRAPH_HEIGHT) 

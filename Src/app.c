@@ -15,6 +15,7 @@
 #include "capture.h"
 #include "dwt_module.h"
 #include "grab.h"
+#include "data.h"
 #include "graph.h"
 #include "main.h"
 #include "process_data.h"
@@ -117,6 +118,7 @@ void app_init(void)
   osTimerStart(inputDelayTimerHandle, 100);
   initGrabData();
   shell_init(adc_read_mv);
+  init_data_buf();
   DWT_Init();
 }
 
@@ -298,16 +300,7 @@ static void run_display(void)
   inputPollTime = xTaskGetTickCount();
 
   for (;;) {
-    // TEMP FIX wait system broke when moved input to different task
-    // Will fix with notification framework for all dependant tasks
 
-    // TickType_t now = xTaskGetTickCount();
-    // TickType_t wait =
-    //     (int32_t)(inputPollTime - now) > 0 ? inputPollTime - now : 0;
-    // if (ulTaskNotifyTake(pdTRUE, portMAX_DELAY) > 0)
-    //   taskBuildGraph = true;
-    // if ((int32_t)(xTaskGetTickCount() - inputPollTime) >= 0)
-    //   read_buttons();
 
     app_wait_display_trigger();
     printf("display task woke up\n");
@@ -315,20 +308,25 @@ static void run_display(void)
     if (flagBuildGraph) {
     
       /* waits for a grab or a dump to finish with capture_buf */
-      struct GrabbedData *grab_data = lockGrabData();
+      // struct GrabbedData *grab_data = lockGrabData();
+
       // app_capture_lock();
       uint32_t start = cycles_now();
-      buildGraph(grab_data->data, grab_data->len);
-      printf("buildGraph took %lu cycles\n", (unsigned long)(cycles_to_us(cycles_now() - start)));
+      // buildGraph(grab_data->data, grab_data->len);
+      uint16_t *data = take_data_buf();
+      size_t len = data_size();
+      uint16_t rotation = data_rotation();
+      buildGraph(data, len, rotation);
+      printf("buildGraph took %lu us\n", (unsigned long)(cycles_to_us(cycles_now() - start)));
       // app_capture_unlock();
-      releaseGrabData();
+      release_data_buf();
       flagBuildGraph = false;
       flagDisplayGraph = true;
     }
     if (flagDisplayGraph) {
       uint32_t start = cycles_now();
       displayGraph();
-      printf("displayGraph took %lu cycles\n", (unsigned long)(cycles_to_us(cycles_now() - start)));
+      printf("displayGraph took %lu us\n", (unsigned long)(cycles_to_us(cycles_now() - start)));
       flagDisplayGraph = false;
     }
   }

@@ -25,6 +25,6 @@ int32_t shiftDisplay(float shift);
 
 
 
-void buildGraph(uint16_t *data, uint32_t size);
+void buildGraph(uint16_t *data, uint32_t size, uint32_t rotation);
 
 void displayGraph();

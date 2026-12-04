@@ -1,6 +1,10 @@
 #include <data.h>
 
 #include <stdint.h>
+#include <stdio.h>
+
+#include "FreeRTOS.h"
+#include "semphr.h"
 
 
 // data.c handles pipelining and processing data from capture buf
@@ -9,6 +13,10 @@
 
 uint16_t data_buf[DATA_BUF_SIZE];
 uint16_t circular_idx = 0;
+uint16_t used = 0; // number of samples in data_buf
+
+static SemaphoreHandle_t data_buf_lock;
+static StaticSemaphore_t data_buf_lock_mem;
 
 // Values used for shifting data into buffer
 
@@ -16,21 +24,48 @@ uint16_t circular_idx = 0;
 // value is fixed point with 16 bits of decimal
 // Range should be limited to [0.5, 4096] 
 //      allows data_buf to span a range of time from 819.2us to ~6.7s
-uint32_t data_density = 5 << 16; 
+uint32_t data_density = 1 << 16 + 1; 
 uint16_t partial_offset = 0; // fixed point in range [0,1) (16 bits of decimal)
 uint16_t terminal_count = 0;
+uint32_t terminal_val = 0;
 
+void init_data_buf(void) {
+    data_buf_lock = xSemaphoreCreateMutexStatic(&data_buf_lock_mem);
+    circular_idx = 0;
+    partial_offset = 0;
+    terminal_count = 0;
+    used = DATA_BUF_SIZE;
+}
 
+uint16_t *take_data_buf() {
+    xSemaphoreTake(data_buf_lock, portMAX_DELAY);
+    return data_buf;
+}
 
-uint16_t *take_data_buf();
-uint16_t data_size();
+void release_data_buf() {
+    xSemaphoreGive(data_buf_lock);
+}
 
-void release_data_buf();
+uint16_t data_size() {
+    return used;
+}
+
+uint16_t data_rotation() {
+    return circular_idx;
+}
+
+void set_data_density(uint32_t density) {
+    if (density <= 0x8000 || density > 0x100000) {
+        printf("Error: data_density out of range [0.5, 4096]\n");
+        return;
+    }
+    data_density = density;
+}
 
 enum BufMode {
     BM_Copy,
     BM_Shift,
-} buf_mode = BM_Copy;
+} buf_mode = BM_Shift;
 
 
 
@@ -43,7 +78,10 @@ void move_to_data_buf(uint16_t *src, uint16_t size) {
     }
     take_data_buf();
     for (int i = 0; i < size; i++) data_buf[i] = src[i];
+    used = size;
+
     release_data_buf();
+
 }
 
 void shift_in_data(uint16_t *src, uint16_t size) {
@@ -51,19 +89,15 @@ void shift_in_data(uint16_t *src, uint16_t size) {
     
     take_data_buf();
 
-    // 
-    uint32_t pos = (circular_idx<<16) | partial_offset;
 
     uint32_t running_count = 0;
     
-    if (data_density >> 16) { // If data_density >= 1
+    if (data_density > 0x10000) { // If data_density > 1
 
         // Handle the values in the first index and average it with the
         // values already there.
         // This is due to maintaining partial index in data_buf
         uint16_t src_idx = 0;
-        uint32_t pos_offset;
-        uint32_t idx = pos;
         uint32_t last = 0;
 
         // Iterate through src values mapping to data_buf size
@@ -71,54 +105,64 @@ void shift_in_data(uint16_t *src, uint16_t size) {
         // Then average it with the past values assigned to that idx
         
         // Exact jump between indexes needs to be 1/d
-        // jump is in range [0,2) with 31 bits of precission
-        // We know density is > 1 so it will be <=1 
-        uint32_t jump = ((uint64_t)1<<48 / data_density);
+        // jump is in range [0,2) with 32 bits of precission
+        // We know density is > 1 so it will be <1 
+        uint32_t jump = ((uint64_t)(1)<<48) / data_density;
 
-        // get decimal porition of index with 31 bits of precision
-        uint32_t idx_dec = (uint32_t)partial_offset << 15;
-        while (!(idx_dec >> 31 ) && src_idx < size) { // While idx_dec <= 1
+        // get decimal porition of index with 32 bits of precision
+        uint32_t idx_dec = (uint32_t)partial_offset << 16;
+
+        //Get the current index of data_buf to write to
+        do {
             running_count += src[src_idx++];
             idx_dec += jump;
-        }
+
+            // While idx_dec doesn't overflow and not reached end of src
+        } while (idx_dec >= jump && src_idx < size); 
 
         // Average with previous values written to idx
-        uint32_t old = data_buf[circular_idx] * terminal_count;
         terminal_count += src_idx;
-        data_buf[circular_idx] = (old + running_count) / terminal_count;
+        terminal_val += running_count;
         running_count = 0;
 
         // If we exited because we moved to the next idx
         // Then we need to overflow to index
-        if (src_idx < size) {
+        if (idx_dec < jump) {
+            data_buf[circular_idx] = terminal_val / (terminal_count);
             circular_idx += 1; 
+            last = src_idx;
             if (circular_idx == DATA_BUF_SIZE) circular_idx = 0;
-            running_count = 0;
-            idx_dec &= 0x7FFFFFFF;
         }
 
         // Iterate through rest of src
         while (src_idx < size) {
             running_count += src[src_idx++];
-            idx_dec += jump;
+            idx_dec += jump; 
             
             // Same as before if idx_dex >= 1 then overflow
             // But also set average into data_buf
-            if ((idx_dec >> 31)) {
+            if (idx_dec < jump) {
                 data_buf[circular_idx] = running_count / (src_idx-last);
                 running_count = 0;
                 last = src_idx;
 
                 circular_idx += 1; 
                 if (circular_idx == DATA_BUF_SIZE) circular_idx = 0;
-                idx_dec &= 0x7FFFFFFF;
             }
         }
 
-        // Save current idx_dec as partial_offset global
-        partial_offset = idx_dec >> 15;
+        if (running_count > 0) {
+            terminal_val = running_count;
+            terminal_count = src_idx-last;
+        } else {
+            terminal_count = 0;
+            terminal_val = 0;
+        }
 
-    } else { // If data_density < 1
+        // Save current idx_dec as partial_offset global
+        partial_offset = idx_dec >> 16;
+
+    } else { // If data_density <= 1
         printf("Error: currently does not support data_density < 1\n");
     }
  
@@ -131,7 +175,9 @@ void shift_in_data(uint16_t *src, uint16_t size) {
 
 void process_capture(uint16_t* data, uint16_t size) {
     switch (buf_mode) {
-        BM_Copy: move_to_data_buf(data, size);
-        BM_Shift: shift_in_data(data, size);
+        case BM_Copy: move_to_data_buf(data, size);
+            break;
+        case BM_Shift: shift_in_data(data, size);
+            break;
     }
 }
