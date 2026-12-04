@@ -1,6 +1,6 @@
 #include <data.h>
 
-#include <cstdint>
+#include <stdint.h>
 
 
 // data.c handles pipelining and processing data from capture buf
