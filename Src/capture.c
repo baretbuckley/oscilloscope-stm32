@@ -17,6 +17,13 @@ extern TIM_HandleTypeDef htim6;
 
 volatile uint16_t capture_buf[CAPTURE_RING];
 
+// Mode for if the active capture is for a grab or
+// continuous capture. Used to determine call back behavior
+enum {
+  M_GRAB,
+  M_CONTINUOUS
+} mode = M_GRAB; 
+
 /* TIM6 sits on APB1. its clock is pclk1, twice that when APB1 is divided */
 static uint32_t tim_clock_hz(void)
 {

@@ -13,6 +13,9 @@
 /* Trigger input task to poll for user input from TFT shield */
 void app_trigger_input_poll(void);
 
+/* Trigger display graph task to rebuild graph and re-display it if requested*/
+void app_trigger_graph_build(void);
+
 /* the locks and queues, from MX_FREERTOS_Init before the scheduler starts */
 void app_init(void);
 

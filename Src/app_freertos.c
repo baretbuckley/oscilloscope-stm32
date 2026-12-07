@@ -29,6 +29,7 @@
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
+typedef StaticTimer_t osStaticTimerDef_t;
 /* USER CODE BEGIN PTD */
 
 /* USER CODE END PTD */
@@ -79,6 +80,14 @@ const osThreadAttr_t input_attributes = {
 osTimerId_t inputDelayTimerHandle;
 const osTimerAttr_t inputDelayTimer_attributes = {
   .name = "inputDelayTimer"
+};
+/* Definitions for DisplayRefresh */
+osTimerId_t DisplayRefreshHandle;
+osStaticTimerDef_t DisplayRefreshControlBlock;
+const osTimerAttr_t DisplayRefresh_attributes = {
+  .name = "DisplayRefresh",
+  .cb_mem = &DisplayRefreshControlBlock,
+  .cb_size = sizeof(DisplayRefreshControlBlock),
 };
 
 /* Private function prototypes -----------------------------------------------*/
@@ -137,6 +146,9 @@ void MX_FREERTOS_Init(void) {
   /* USER CODE END RTOS_SEMAPHORES */
   /* creation of inputDelayTimer */
   inputDelayTimerHandle = osTimerNew(input_timer_callback, osTimerPeriodic, NULL, &inputDelayTimer_attributes);
+
+  /* creation of DisplayRefresh */
+  DisplayRefreshHandle = osTimerNew(display_timer_callback, osTimerPeriodic, NULL, &DisplayRefresh_attributes);
 
   /* USER CODE BEGIN RTOS_TIMERS */
   /* start timers, add new ones, ... */
@@ -230,6 +242,14 @@ void input_timer_callback(void *argument)
   /* USER CODE BEGIN input_timer_callback */
   app_trigger_input_poll();
   /* USER CODE END input_timer_callback */
+}
+
+/* display_timer_callback function */
+void display_timer_callback(void *argument)
+{
+  /* USER CODE BEGIN display_timer_callback */
+  app_trigger_graph_build();
+  /* USER CODE END display_timer_callback */
 }
 
 /* Private application code --------------------------------------------------*/

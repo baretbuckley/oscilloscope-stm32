@@ -59,6 +59,7 @@ extern osThreadId_t grabHandle;
 extern osThreadId_t displayHandle;
 extern osThreadId_t inputHandle;
 extern osTimerId_t inputDelayTimerHandle;
+extern osTimerId_t DisplayRefreshHandle;
 
 /* Exported function prototypes -----------------------------------------------*/
 /* USER CODE BEGIN FunctionPrototypes */
@@ -70,6 +71,7 @@ void StartGrab(void *argument);
 void StartDisplay(void *argument);
 void StartInput(void *argument);
 void input_timer_callback(void *argument);
+void display_timer_callback(void *argument);
 
 void MX_FREERTOS_Init(void); /* (MISRA C 2004 rule 8.1) */
 

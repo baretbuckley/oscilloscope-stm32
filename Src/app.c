@@ -75,24 +75,32 @@ void app_wait_input_poll(void)
   ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
 }
 
-void app_trigger_display(void) 
+// Notify that a change has been made to the display settings 
+// and request that it be re displayed next refresh
+void app_request_display(void) 
 {
   flagDisplayGraph = true;
-  xTaskNotifyGive((TaskHandle_t)displayHandle);
+  // xTaskNotifyGive((TaskHandle_t)displayHandle);
   // xSemaphoreGive(display_flag);
 }
 
+// Trigger a graph rebuild / display 
+// if they had been previously requested
 void app_trigger_graph_build(void) 
 {
-  flagBuildGraph = true;
   xTaskNotifyGive((TaskHandle_t)displayHandle);
+}
+
+// Request that the graph be rebuilt next refresh
+// This will also cause it to be re displayed
+void app_request_graph_build(void) 
+{
+  flagBuildGraph = true;
 }
 
 void app_wait_display_trigger(void)
 {
   ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
-  if (!flagDisplayGraph && !flagBuildGraph)
-    printf("display task woke up without a trigger\n");
 }
 
 static int32_t adc_read_mv(void)
@@ -116,6 +124,7 @@ void app_init(void)
   capture_lock = xSemaphoreCreateMutexStatic(&capture_lock_mem);
   grab_q = xQueueCreateStatic(1, sizeof(size_t), grab_q_items, &grab_q_mem);
   osTimerStart(inputDelayTimerHandle, 100);
+  osTimerStart(DisplayRefreshHandle, 201);
   initGrabData();
   shell_init(adc_read_mv);
   init_data_buf();
@@ -199,7 +208,7 @@ void app_grab_task(void)
     last = xTaskGetTickCount();
     if (grab(n)) {
       shell_grabbed();
-      app_trigger_graph_build();
+      app_request_graph_build();
     }
   }
 }
@@ -279,14 +288,14 @@ static void read_buttons(void)
   if (!(input & TFTSHIELD_BUTTON_1)) {
     if (!buttonHold) {
       setGraphColor(GRAPH_COLORS[(++colorIdx) % NUM_GRAPH_COLORS]);
-      app_trigger_display();
+      app_request_display();
     }
     buttonHold = true;
   } else {
     buttonHold = false;
   }
   if (receivedInput) {
-    app_trigger_graph_build();
+    app_request_graph_build();
     // inputPollTime += pdMS_TO_TICKS(100);
   } else {
     // inputPollTime += pdMS_TO_TICKS(20);
