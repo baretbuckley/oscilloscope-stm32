@@ -107,7 +107,7 @@ void app_wait_display_trigger(void)
 static bool start_cont_capture_flag = false;
 static bool end_cont_capture_flag = false;
 static bool cont_capture_data_ready_flag = false;
-static uint16_t *process_data_ref = NULL;
+static const uint16_t *process_data_ref = NULL;
 static uint32_t process_data_size = 0;
 
 void app_clear_cont_capture_trigger(void) 
@@ -131,12 +131,16 @@ void app_trigger_end_cont_capture(void)
   xTaskNotifyGive((TaskHandle_t)continuousCaptureHandle);
 }
 
-void app_trigger_cont_capture_process_data(uint16_t *data, uint32_t size)
-{ 
+/* called from the adc dma interrupt, so only FromISR calls in here */
+void app_trigger_cont_capture_process_data(const uint16_t *data, size_t size)
+{
+  BaseType_t woken = pdFALSE;
+
   process_data_ref = data;
   process_data_size = size;
   cont_capture_data_ready_flag = true;
-  xTaskNotifyGive((TaskHandle_t)continuousCaptureHandle);
+  vTaskNotifyGiveFromISR((TaskHandle_t)continuousCaptureHandle, &woken);
+  portYIELD_FROM_ISR(woken);
 }
 
 void app_wait_cont_capture_trigger(void)

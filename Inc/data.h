@@ -50,7 +50,7 @@ uint16_t data_rotation();
 // It will move the data to an internal data_buf in one of 2 modes:
 // - direct copy
 // - Shift in data while maintaining correct allignment
-void process_capture(uint16_t* data, uint16_t size);
+void process_capture(const uint16_t* data, uint16_t size);
 
 void handle_data();
   

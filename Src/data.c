@@ -164,7 +164,7 @@ enum BufMode data_buf_get_mode() {
 }
 
 
-void move_to_data_buf(uint16_t *src, uint16_t size) {
+void move_to_data_buf(const uint16_t *src, uint16_t size) {
     if (size > DATA_BUF_SIZE) {
         printf("Error: attempting to copy to data_buf, size too large\n");
         return;
@@ -176,7 +176,7 @@ void move_to_data_buf(uint16_t *src, uint16_t size) {
     release_data_buf_a();
 }
 
-void shift_in_data(uint16_t *src, uint16_t size) {
+void shift_in_data(const uint16_t *src, uint16_t size) {
     if (size == 0) return;
     
     take_data_buf_a();
@@ -265,7 +265,7 @@ void shift_in_data(uint16_t *src, uint16_t size) {
 
 
 
-void process_capture(uint16_t* data, uint16_t size) {
+void process_capture(const uint16_t* data, uint16_t size) {
     switch (buf_mode) {
         case BM_Copy: move_to_data_buf(data, size);
             break;
