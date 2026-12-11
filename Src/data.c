@@ -1,12 +1,13 @@
 #include <data.h>
 
+#include <graph.h>
+
 #include <stdint.h>
 #include <stdio.h>
 
 #include "FreeRTOS.h"
 #include "semphr.h"
 #include "arm_math.h"
-
 
 
 // data.c handles pipelining and processing data from capture buf
