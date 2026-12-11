@@ -33,7 +33,7 @@ extern SPI_HandleTypeDef hspi2;
 static SemaphoreHandle_t capture_lock;
 static StaticSemaphore_t capture_lock_mem;
 
-// Semaphore flag for enabling display to rebuild and redisplay 
+// Semaphore flag for enabling display to rebuild and redisplay
 bool flagBuildGraph = false;
 bool flagDisplayGraph = false;
 
@@ -65,7 +65,7 @@ void app_capture_unlock(void)
   xSemaphoreGive(capture_lock);
 }
 
-void app_trigger_input_poll(void) 
+void app_trigger_input_poll(void)
 {
   xTaskNotifyGive((TaskHandle_t)inputHandle);
 }
@@ -396,8 +396,6 @@ static void read_buttons(void)
   }
 }
 
-
-
 static void run_display(void)
 {
   inputPollTime = xTaskGetTickCount();
@@ -408,7 +406,7 @@ static void run_display(void)
     app_wait_display_trigger();
 
     if (flagBuildGraph) {
-    
+
       /* waits for a grab or a dump to finish with capture_buf */
       // struct GrabbedData *grab_data = lockGrabData();
 
@@ -419,7 +417,8 @@ static void run_display(void)
       size_t len = data_size();
       uint16_t rotation = data_rotation();
       buildGraph(data, len, rotation);
-      printf("buildGraph took %lu us\n", (unsigned long)(cycles_to_us(cycles_now() - start)));
+      printf("buildGraph took %lu us\n", 
+            (unsigned long)(cycles_to_us(cycles_now() - start)));
       // app_capture_unlock();
       release_data_buf();
       flagBuildGraph = false;
@@ -428,7 +427,8 @@ static void run_display(void)
     if (flagDisplayGraph) {
       uint32_t start = cycles_now();
       displayGraph();
-      printf("displayGraph took %lu us\n", (unsigned long)(cycles_to_us(cycles_now() - start)));
+      printf("displayGraph took %lu cycles\n",
+             (unsigned long)(cycles_to_us(cycles_now() - start)));
       flagDisplayGraph = false;
     }
   }
@@ -454,13 +454,15 @@ void app_display_task(void)
 
 // Read and handle user display input when requested by input_flag
 // input_flag is periodically triggered by input_timer
-void app_input_task(void) {
+void app_input_task(void)
+{
 #if SCOPE_TFT
   for (;;) {
     app_wait_input_poll();
     read_buttons();
   }
-#else 
-  for (;;) vTaskSuspend(NULL);
+#else
+  for (;;)
+    vTaskSuspend(NULL);
 #endif
 }

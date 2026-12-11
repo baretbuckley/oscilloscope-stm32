@@ -53,5 +53,4 @@ bool app_repeating(void);
    a failed grab. read it with the capture lock held */
 size_t app_frame_len(void);
 
-
 #endif
