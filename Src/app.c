@@ -32,7 +32,7 @@ extern SPI_HandleTypeDef hspi2;
 static SemaphoreHandle_t capture_lock;
 static StaticSemaphore_t capture_lock_mem;
 
-// Semaphore flag for enabling display to rebuild and redisplay 
+// Semaphore flag for enabling display to rebuild and redisplay
 bool flagBuildGraph = false;
 bool flagDisplayGraph = false;
 
@@ -64,7 +64,7 @@ void app_capture_unlock(void)
   xSemaphoreGive(capture_lock);
 }
 
-void app_trigger_input_poll(void) 
+void app_trigger_input_poll(void)
 {
   xTaskNotifyGive((TaskHandle_t)inputHandle);
 }
@@ -74,14 +74,14 @@ void app_wait_input_poll(void)
   ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
 }
 
-void app_trigger_display(void) 
+void app_trigger_display(void)
 {
   flagDisplayGraph = true;
   xTaskNotifyGive((TaskHandle_t)displayHandle);
   // xSemaphoreGive(display_flag);
 }
 
-void app_trigger_graph_build(void) 
+void app_trigger_graph_build(void)
 {
   flagBuildGraph = true;
   xTaskNotifyGive((TaskHandle_t)displayHandle);
@@ -291,8 +291,6 @@ static void read_buttons(void)
   }
 }
 
-
-
 static void run_display(void)
 {
   inputPollTime = xTaskGetTickCount();
@@ -313,13 +311,14 @@ static void run_display(void)
     printf("display task woke up\n");
 
     if (flagBuildGraph) {
-    
+
       /* waits for a grab or a dump to finish with capture_buf */
       struct GrabbedData *grab_data = lockGrabData();
       // app_capture_lock();
       uint32_t start = cycles_now();
       buildGraph(grab_data->data, grab_data->len);
-      printf("buildGraph took %lu cycles\n", (unsigned long)(cycles_to_us(cycles_now() - start)));
+      printf("buildGraph took %lu cycles\n",
+             (unsigned long)(cycles_to_us(cycles_now() - start)));
       // app_capture_unlock();
       releaseGrabData();
       flagBuildGraph = false;
@@ -328,7 +327,8 @@ static void run_display(void)
     if (flagDisplayGraph) {
       uint32_t start = cycles_now();
       displayGraph();
-      printf("displayGraph took %lu cycles\n", (unsigned long)(cycles_to_us(cycles_now() - start)));
+      printf("displayGraph took %lu cycles\n",
+             (unsigned long)(cycles_to_us(cycles_now() - start)));
       flagDisplayGraph = false;
     }
   }
@@ -353,13 +353,15 @@ void app_display_task(void)
 
 // Read and handle user display input when requested by input_flag
 // input_flag is periodically triggered by input_timer
-void app_input_task(void) {
+void app_input_task(void)
+{
 #if SCOPE_TFT
   for (;;) {
     app_wait_input_poll();
     read_buttons();
   }
-#else 
-  for (;;) vTaskSuspend(NULL);
+#else
+  for (;;)
+    vTaskSuspend(NULL);
 #endif
 }
