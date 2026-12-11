@@ -58,6 +58,7 @@ extern osThreadId_t shellHandle;
 extern osThreadId_t grabHandle;
 extern osThreadId_t displayHandle;
 extern osThreadId_t inputHandle;
+extern osThreadId_t continuousCaptureHandle;
 extern osTimerId_t inputDelayTimerHandle;
 extern osTimerId_t DisplayRefreshHandle;
 
@@ -70,6 +71,7 @@ void StartShell(void *argument);
 void StartGrab(void *argument);
 void StartDisplay(void *argument);
 void StartInput(void *argument);
+void StartContCaptureTask(void *argument);
 void input_timer_callback(void *argument);
 void display_timer_callback(void *argument);
 

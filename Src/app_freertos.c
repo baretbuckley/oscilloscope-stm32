@@ -76,6 +76,13 @@ const osThreadAttr_t input_attributes = {
   .priority = (osPriority_t) osPriorityNormal,
   .stack_size = 128 * 4
 };
+/* Definitions for continuousCapture */
+osThreadId_t continuousCaptureHandle;
+const osThreadAttr_t continuousCapture_attributes = {
+  .name = "continuousCapture",
+  .priority = (osPriority_t) osPriorityAboveNormal,
+  .stack_size = 128 * 4
+};
 /* Definitions for inputDelayTimer */
 osTimerId_t inputDelayTimerHandle;
 const osTimerAttr_t inputDelayTimer_attributes = {
@@ -169,6 +176,9 @@ void MX_FREERTOS_Init(void) {
   /* creation of input */
   inputHandle = osThreadNew(StartInput, NULL, &input_attributes);
 
+  /* creation of continuousCapture */
+  continuousCaptureHandle = osThreadNew(StartContCaptureTask, NULL, &continuousCapture_attributes);
+
   /* USER CODE BEGIN RTOS_THREADS */
   /* add threads, ... */
   /* USER CODE END RTOS_THREADS */
@@ -234,6 +244,24 @@ void StartInput(void *argument)
   /* USER CODE BEGIN input */
   app_input_task();
   /* USER CODE END input */
+}
+
+/* USER CODE BEGIN Header_StartContCaptureTask */
+/**
+* @brief Function implementing the continuousCapture thread.
+* @param argument: Not used
+* @retval None
+*/
+/* USER CODE END Header_StartContCaptureTask */
+void StartContCaptureTask(void *argument)
+{
+  /* USER CODE BEGIN continuousCapture */
+  /* Infinite loop */
+  for(;;)
+  {
+    osDelay(1);
+  }
+  /* USER CODE END continuousCapture */
 }
 
 /* input_timer_callback function */

@@ -419,5 +419,6 @@ rtos.0.tasks.0=allocationType,Dynamic;bufferName,NULL;codeGen,Default;controlBlo
 rtos.0.tasks.1=allocationType,Dynamic;bufferName,NULL;codeGen,Default;controlBlockName,NULL;entry,StartGrab;name,grab;parameter,NULL;priority,osPriorityHigh;stackSize,1024
 rtos.0.tasks.2=allocationType,Dynamic;bufferName,NULL;codeGen,Default;controlBlockName,NULL;entry,StartDisplay;name,display;parameter,NULL;priority,osPriorityNormal;stackSize,1024
 rtos.0.tasks.3=allocationType,Dynamic;bufferName,NULL;codeGen,Default;controlBlockName,NULL;entry,StartInput;name,input;parameter,NULL;priority,osPriorityNormal;stackSize,128
+rtos.0.tasks.4=allocationType,Dynamic;bufferName,NULL;codeGen,Default;controlBlockName,NULL;entry,StartContCaptureTask;name,continuousCapture;parameter,NULL;priority,osPriorityAboveNormal;stackSize,128
 rtos.0.timers.0=allocationType,Dynamic;codeGen,Default;controlBlockName,NULL;entry,input_timer_callback;name,inputDelayTimer;parameter,NULL;type,osTimerPeriodic
 rtos.0.timers.1=allocationType,Static;codeGen,Default;controlBlockName,DisplayRefreshControlBlock;entry,display_timer_callback;name,DisplayRefresh;parameter,NULL;type,osTimerPeriodic
