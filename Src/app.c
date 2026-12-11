@@ -121,7 +121,7 @@ void app_trigger_cont_capture(bool on)
     start_cont_capture_flag = true;
   else
     end_cont_capture_flag = true;
-    
+
   xTaskNotifyGive((TaskHandle_t)continuousCaptureHandle);
 }
 
@@ -206,7 +206,13 @@ static bool grab(size_t n)
 {
   int got = 0;
 
+
+
   app_capture_lock();
+
+  if (data_buf_get_mode() != BM_Copy)
+    data_buf_set_mode(BM_Copy);
+
   /* after the lock, so a ctrl-c that ended a dump does not end this too */
   uint32_t cancels = shell_cancels();
   setGrabSize(n);
@@ -266,6 +272,10 @@ void app_continuous_capture_task(void)
       // Begin continuous capture and have callback
       // trigger this 
       app_capture_lock();
+
+        if (data_buf_get_mode() != BM_Shift)
+          data_buf_set_mode(BM_Shift);
+
       int ret = start_continuous_capture(
         app_trigger_cont_capture_process_data
       );

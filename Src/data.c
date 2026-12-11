@@ -24,7 +24,10 @@ static StaticSemaphore_t data_buf_lock_mem;
 // value is fixed point with 16 bits of decimal
 // Range should be limited to [0.5, 4096] 
 //      allows data_buf to span a range of time from 819.2us to ~6.7s
-uint32_t data_density = 20 << 16 + 1; 
+uint32_t data_density = (3051 << 16) + (1 << 15);
+//  + (1 << 14); 
+// uint32_t data_density = 20 << 16 + 1; 
+
 uint16_t partial_offset = 0; // fixed point in range [0,1) (16 bits of decimal)
 uint16_t terminal_count = 0;
 uint32_t terminal_val = 0;
@@ -55,19 +58,36 @@ uint16_t data_rotation() {
 }
 
 void set_data_density(uint32_t density) {
-    if (density <= 0x8000 || density > 0x100000) {
+    if (density <= 1<<15 || density > 4096 << 16) {
         printf("Error: data_density out of range [0.5, 4096]\n");
         return;
     }
+    take_data_buf();
     data_density = density;
+    release_data_buf();
 }
 
+uint32_t get_data_density() {
+    return data_density;
+}
 enum BufMode buf_mode = BM_Shift;
 
 // Set data process mode to direct copy
 void data_buf_set_mode(enum BufMode mode) {
     take_data_buf(); // Take data to ensure its not in use while processing
-    buf_mode = mode;
+    if (mode == BM_Copy) {
+        circular_idx = 0;
+        used = 0;
+        buf_mode = BM_Copy;
+ 
+    } else if (mode == BM_Shift) {
+        circular_idx = 0;
+        used = DATA_BUF_SIZE;
+        partial_offset = 0;
+        buf_mode = BM_Shift;
+    } else {
+        printf("ERROR: attempt to set data buf mode to unknown mode\n");
+    }
     release_data_buf();
 }
 
@@ -86,7 +106,6 @@ void move_to_data_buf(uint16_t *src, uint16_t size) {
     used = size;
 
     release_data_buf();
-
 }
 
 void shift_in_data(uint16_t *src, uint16_t size) {

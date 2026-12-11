@@ -25,10 +25,16 @@ void data_buf_set_mode(enum BufMode mode);
 
 enum BufMode data_buf_get_mode();
 
+// void set_period(uint32_t us) {
+
+// }
+
 // Set the data density for the shift in mode
 // This is a fixed point number with 16 bits of decimal
 // The range is [0.5, 4096) [0x8000, 0x100000)
 void set_data_density(uint32_t density);  
+
+uint32_t get_data_density();
 
 // Get the current size of the data buffer
 uint16_t data_size();

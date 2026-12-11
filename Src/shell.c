@@ -13,6 +13,7 @@
 #include "capture.h"
 #include "cycles.h"
 #include "grab.h"
+#include "data.h"
 #include "main.h"
 
 extern UART_HandleTypeDef huart2;
@@ -130,6 +131,7 @@ static void cmd_help(void)
          "                     take n samples of A1, %u at most, every d ms\n"
          "continuous-mode (on| off)"
          "                     Continuously read from ADC"
+         "period [ms]          Set the display period for use in continuous mode"
          "dump                 the last grab in mV, one per line\n"
          "ctrl-c               stop a grab or a dump\n",
          CAPTURE_LEN, CAPTURE_LEN);
@@ -282,6 +284,32 @@ static void cmd_continuous_mode(const char *arg) {
   }
 }
 
+typedef union {
+  double f;
+  struct {
+    uint64_t mantisa : 52;
+    uint64_t exponent : 11;
+    uint64_t sign : 1;
+  } parts;
+  uint64_t int_val;
+} double_cast;
+
+static void cmd_period(const char *arg) {
+  while (*arg == ' ')
+    arg++;
+  uint64_t period = (uint32_t)strtoul(arg, NULL, 10);
+
+  if (period != 0) {
+    const uint64_t sample_rate = 1250;
+    uint32_t density = ((sample_rate * period) << 16) / DATA_BUF_SIZE;
+    // if (density < 0.01) density = 0.01; 
+    // else if (density > 4096) density = 4096;
+
+    printf("Attempting to val to %lu\n", density);
+    set_data_density(density);
+  }
+}
+
 static void run(char *cmd)
 {
   if (strcmp(cmd, "help") == 0)
@@ -304,6 +332,8 @@ static void run(char *cmd)
   else if (strcmp(cmd, "continuous-mode") == 0 ||
            strncmp(cmd, "continuous-mode ", 16) == 0)
     cmd_continuous_mode(cmd + 15);
+  else if (strcmp(cmd, "period") == 0 || strncmp(cmd, "period ", 7) == 0)
+    cmd_period(cmd + 6);
   else if (cmd[0] != '\0')
     printf("%s? try help\n", cmd);
   printf("> ");
