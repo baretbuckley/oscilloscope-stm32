@@ -77,4 +77,14 @@ void capture_abort(void);
 uint32_t capture_set_rate(uint32_t hz);
 uint32_t capture_rate_hz(void);
 
+
+/* Begin ADV DMA in continuous mode. given callback function
+   will be used to process capture data at every halfway point of
+   DMA's cycle*/
+int start_continuous_capture(void (*cb)(const uint16_t *data, size_t len));
+
+/* Stop continuous mode for */
+int end_continuous_capture(void);
+
+
 #endif

@@ -80,8 +80,6 @@ void app_wait_input_poll(void)
 void app_request_display(void) 
 {
   flagDisplayGraph = true;
-  // xTaskNotifyGive((TaskHandle_t)displayHandle);
-  // xSemaphoreGive(display_flag);
 }
 
 // Trigger a graph rebuild / display 
@@ -102,6 +100,51 @@ void app_wait_display_trigger(void)
 {
   ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
 }
+
+
+// Control functions for triggering and operating continuous mode task
+
+static bool start_cont_capture_flag = false;
+static bool end_cont_capture_flag = false;
+static bool cont_capture_data_ready_flag = false;
+static uint16_t *process_data_ref = NULL;
+static uint32_t process_data_size = 0;
+
+void app_clear_cont_capture_trigger(void) 
+{
+
+}
+
+void app_trigger_cont_capture(bool on)
+{
+  if (on)
+    start_cont_capture_flag = true;
+  else
+    end_cont_capture_flag = true;
+    
+  xTaskNotifyGive((TaskHandle_t)continuousCaptureHandle);
+}
+
+void app_trigger_end_cont_capture(void)
+{
+  end_cont_capture_flag = true;
+  xTaskNotifyGive((TaskHandle_t)continuousCaptureHandle);
+}
+
+void app_trigger_cont_capture_process_data(uint16_t *data, uint32_t size)
+{ 
+  process_data_ref = data;
+  process_data_size = size;
+  cont_capture_data_ready_flag = true;
+  xTaskNotifyGive((TaskHandle_t)continuousCaptureHandle);
+}
+
+void app_wait_cont_capture_trigger(void)
+{
+  ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+}
+
+
 
 static int32_t adc_read_mv(void)
 {
@@ -124,7 +167,7 @@ void app_init(void)
   capture_lock = xSemaphoreCreateMutexStatic(&capture_lock_mem);
   grab_q = xQueueCreateStatic(1, sizeof(size_t), grab_q_items, &grab_q_mem);
   osTimerStart(inputDelayTimerHandle, 100);
-  osTimerStart(DisplayRefreshHandle, 201);
+  osTimerStart(DisplayRefreshHandle, 100);
   initGrabData();
   shell_init(adc_read_mv);
   init_data_buf();
@@ -212,6 +255,47 @@ void app_grab_task(void)
     }
   }
 }
+
+
+void app_continuous_capture_task(void)
+{
+  for (;;) {
+    app_clear_cont_capture_trigger();
+    app_wait_cont_capture_trigger();
+    if (start_cont_capture_flag) {
+      // Begin continuous capture and have callback
+      // trigger this 
+      app_capture_lock();
+      int ret = start_continuous_capture(
+        app_trigger_cont_capture_process_data
+      );
+      if (ret != 0) {
+        printf("Failed to start continuous capture\n");
+        app_capture_unlock();
+        continue;
+      }
+  
+      start_cont_capture_flag = false;
+    } 
+    if (end_cont_capture_flag) {
+      printf("Ending captures\n");
+      end_continuous_capture();
+      end_cont_capture_flag = false;
+      printf("finished ending capture\n");
+      app_capture_unlock();
+    }
+    if (cont_capture_data_ready_flag) {
+      cont_capture_data_ready_flag = false;
+      if (process_data_ref == NULL) continue;
+      process_capture(process_data_ref, process_data_size);
+      process_data_ref = NULL;
+      process_data_size = 0;
+      app_request_graph_build();
+    }
+    
+  }
+}
+
 
 #if SCOPE_TFT
 
@@ -312,7 +396,6 @@ static void run_display(void)
 
 
     app_wait_display_trigger();
-    printf("display task woke up\n");
 
     if (flagBuildGraph) {
     
@@ -341,6 +424,7 @@ static void run_display(void)
   }
 }
 #endif
+
 
 /* the buttons every 20 ms, 100 ms after a press, and a redraw after each
    grab. with SCOPE_TFT off or no shield on the board the task stops here

@@ -257,10 +257,7 @@ void StartContCaptureTask(void *argument)
 {
   /* USER CODE BEGIN continuousCapture */
   /* Infinite loop */
-  for(;;)
-  {
-    osDelay(1);
-  }
+  app_continuous_capture_task();
   /* USER CODE END continuousCapture */
 }
 

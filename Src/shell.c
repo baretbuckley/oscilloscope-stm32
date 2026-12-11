@@ -128,6 +128,8 @@ static void cmd_help(void)
          "grab [n]             take n samples of A1, %u at most\n"
          "repeat-grab (n d) | off\n"
          "                     take n samples of A1, %u at most, every d ms\n"
+         "continuous-mode (on| off)"
+         "                     Continuously read from ADC"
          "dump                 the last grab in mV, one per line\n"
          "ctrl-c               stop a grab or a dump\n",
          CAPTURE_LEN, CAPTURE_LEN);
@@ -270,6 +272,16 @@ static void cmd_repeatGrab(const char *arg)
   app_repeat(n, (uint32_t)d);
 }
 
+static void cmd_continuous_mode(const char *arg) {
+  while (*arg == ' ')
+    arg++;
+  if (strncmp(arg, "on", 2) == 0) {
+    app_trigger_cont_capture(true);
+  } else if (strncmp(arg, "off", 3) == 0) {
+    app_trigger_cont_capture(false);
+  }
+}
+
 static void run(char *cmd)
 {
   if (strcmp(cmd, "help") == 0)
@@ -289,6 +301,9 @@ static void run(char *cmd)
   else if (strcmp(cmd, "repeat-grab") == 0 ||
            strncmp(cmd, "repeat-grab ", 12) == 0)
     cmd_repeatGrab(cmd + 11);
+  else if (strcmp(cmd, "continuous-mode") == 0 ||
+           strncmp(cmd, "continuous-mode ", 16) == 0)
+    cmd_continuous_mode(cmd + 15);
   else if (cmd[0] != '\0')
     printf("%s? try help\n", cmd);
   printf("> ");

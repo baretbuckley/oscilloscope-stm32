@@ -24,6 +24,8 @@ enum {
   M_CONTINUOUS
 } mode = M_GRAB; 
 
+void (*data_process_cb)(const uint16_t *data, size_t len) = NULL;
+
 /* TIM6 sits on APB1. its clock is pclk1, twice that when APB1 is divided */
 static uint32_t tim_clock_hz(void)
 {
@@ -217,13 +219,21 @@ static void half_done(void)
 void HAL_ADC_ConvHalfCpltCallback(ADC_HandleTypeDef *hadc)
 {
   (void)hadc;
-  half_done();
+  if (mode == M_GRAB)
+    half_done();
+  else if (mode == M_CONTINUOUS) {
+    data_process_cb(capture_buf, CAPTURE_LEN/2);
+  }
 }
 
 void HAL_ADC_ConvCpltCallback(ADC_HandleTypeDef *hadc)
 {
   (void)hadc;
-  half_done();
+    if (mode == M_GRAB)
+    half_done();
+  else if (mode == M_CONTINUOUS) {
+    data_process_cb(capture_buf+CAPTURE_LEN/2, CAPTURE_LEN/2);
+  }
 }
 
 /* checked from capture_poll. the dma interrupt sets done, so with it set
@@ -368,6 +378,8 @@ int capture_start(const struct capture_trig *t, size_t n)
   return 0;
 }
 
+
+
 int capture_poll(size_t *at, struct capture_time *tm)
 {
   if (!running)
@@ -431,4 +443,27 @@ int capture_run(const struct capture_trig *t, size_t n, size_t *at,
   while ((ret = capture_poll(at, tm)) == CAPTURE_RUNNING)
     capture_wait(1);
   return ret;
+}
+
+
+int start_continuous_capture(void (*cb)(const uint16_t *data, size_t len))
+{
+  if (running)
+    return -1;
+  mode = M_CONTINUOUS;
+  data_process_cb = cb;
+
+  if (capture_start(NULL, CAPTURE_LEN) < 0)
+    return -1;
+  return 0;
+}
+
+int end_continuous_capture()
+{
+  if (mode != M_CONTINUOUS)
+    return -1;
+  mode = M_GRAB;
+  data_process_cb = NULL;
+  capture_abort();
+  return 0;
 }

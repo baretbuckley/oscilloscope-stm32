@@ -16,11 +16,18 @@ void app_trigger_input_poll(void);
 /* Trigger display graph task to rebuild graph and re-display it if requested*/
 void app_trigger_graph_build(void);
 
+/* Trigger continuous mode to start (on=true) or stop (on=false)*/
+void app_trigger_cont_capture(bool on);
+
 /* the locks and queues, from MX_FREERTOS_Init before the scheduler starts */
 void app_init(void);
 
 /* the grab task: one grab per request, or one every repeat-grab period */
 void app_grab_task(void);
+
+/* The continuous capture task: continuously run ADC and process data 
+   periodically */
+void app_continuous_capture_task(void);
 
 /* the display task: operates displaying the graph. it ends when the shield does
    not answer */

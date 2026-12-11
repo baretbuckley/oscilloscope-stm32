@@ -24,7 +24,7 @@ static StaticSemaphore_t data_buf_lock_mem;
 // value is fixed point with 16 bits of decimal
 // Range should be limited to [0.5, 4096] 
 //      allows data_buf to span a range of time from 819.2us to ~6.7s
-uint32_t data_density = 1 << 16 + 1; 
+uint32_t data_density = 20 << 16 + 1; 
 uint16_t partial_offset = 0; // fixed point in range [0,1) (16 bits of decimal)
 uint16_t terminal_count = 0;
 uint32_t terminal_val = 0;
@@ -62,13 +62,18 @@ void set_data_density(uint32_t density) {
     data_density = density;
 }
 
-enum BufMode {
-    BM_Copy,
-    BM_Shift,
-} buf_mode = BM_Shift;
+enum BufMode buf_mode = BM_Shift;
 
+// Set data process mode to direct copy
+void data_buf_set_mode(enum BufMode mode) {
+    take_data_buf(); // Take data to ensure its not in use while processing
+    buf_mode = mode;
+    release_data_buf();
+}
 
-
+enum BufMode data_buf_get_mode() {
+    return buf_mode;
+}
 
 
 void move_to_data_buf(uint16_t *src, uint16_t size) {

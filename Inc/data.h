@@ -5,6 +5,10 @@
 
 #define DATA_BUF_SIZE 8192
 
+enum BufMode {
+    BM_Copy,
+    BM_Shift,
+};
 
 // Initialize the data buffer and related resources
 void init_data_buf(void);
@@ -15,6 +19,11 @@ uint16_t *take_data_buf();
 
 // Release the data buffer after exclusive access
 void release_data_buf();
+
+// Set data process mode to direct copy
+void data_buf_set_mode(enum BufMode mode);
+
+enum BufMode data_buf_get_mode();
 
 // Set the data density for the shift in mode
 // This is a fixed point number with 16 bits of decimal
