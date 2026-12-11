@@ -129,9 +129,10 @@ static void cmd_help(void)
          "grab [n]             take n samples of A1, %u at most\n"
          "repeat-grab (n d) | off\n"
          "                     take n samples of A1, %u at most, every d ms\n"
-         "continuous-mode (on| off)"
-         "                     Continuously read from ADC"
-         "period [ms]          Set the display period for use in continuous mode"
+         "continuous-mode (on| off)\n"
+         "                     Continuously read from ADC\n"
+         "period [ms]          Set the display period for use in continuous mode\n"
+         "fft [on | off]       Display FFT result of captured data\n"
          "dump                 the last grab in mV, one per line\n"
          "ctrl-c               stop a grab or a dump\n",
          CAPTURE_LEN, CAPTURE_LEN);
@@ -284,6 +285,16 @@ static void cmd_continuous_mode(const char *arg) {
   }
 }
 
+static void cmd_fft(const char *arg) {
+  while (*arg == ' ')
+    arg++;
+  if (strncmp(arg, "on", 2) == 0) {
+    set_fft(true);
+  } else if (strncmp(arg, "off", 3) == 0) {
+    set_fft(false);
+  }
+}
+
 typedef union {
   double f;
   struct {
@@ -334,6 +345,8 @@ static void run(char *cmd)
     cmd_continuous_mode(cmd + 15);
   else if (strcmp(cmd, "period") == 0 || strncmp(cmd, "period ", 7) == 0)
     cmd_period(cmd + 6);
+  else if (strcmp(cmd, "fft") == 0 || strncmp(cmd, "fft ", 4) == 0)
+    cmd_fft(cmd + 3);
   else if (cmd[0] != '\0')
     printf("%s? try help\n", cmd);
   printf("> ");

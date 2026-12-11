@@ -167,7 +167,7 @@ void app_init(void)
   capture_lock = xSemaphoreCreateMutexStatic(&capture_lock_mem);
   grab_q = xQueueCreateStatic(1, sizeof(size_t), grab_q_items, &grab_q_mem);
   osTimerStart(inputDelayTimerHandle, 100);
-  osTimerStart(DisplayRefreshHandle, 100);
+  osTimerStart(DisplayRefreshHandle, 200);
   initGrabData();
   shell_init(adc_read_mv);
   init_data_buf();
@@ -405,6 +405,8 @@ static void run_display(void)
 
     app_wait_display_trigger();
 
+    handle_data();
+
     if (flagBuildGraph) {
 
       /* waits for a grab or a dump to finish with capture_buf */
@@ -417,8 +419,8 @@ static void run_display(void)
       size_t len = data_size();
       uint16_t rotation = data_rotation();
       buildGraph(data, len, rotation);
-      printf("buildGraph took %lu us\n", 
-            (unsigned long)(cycles_to_us(cycles_now() - start)));
+      // printf("buildGraph took %lu us\n", 
+      //       (unsigned long)(cycles_to_us(cycles_now() - start)));
       // app_capture_unlock();
       release_data_buf();
       flagBuildGraph = false;
@@ -427,8 +429,8 @@ static void run_display(void)
     if (flagDisplayGraph) {
       uint32_t start = cycles_now();
       displayGraph();
-      printf("displayGraph took %lu cycles\n",
-             (unsigned long)(cycles_to_us(cycles_now() - start)));
+      // printf("displayGraph took %lu cycles\n",
+      //        (unsigned long)(cycles_to_us(cycles_now() - start)));
       flagDisplayGraph = false;
     }
   }

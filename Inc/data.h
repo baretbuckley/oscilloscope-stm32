@@ -2,6 +2,8 @@
 #define DATA_H
 
 #include <stdint.h>
+#include <stdbool.h>
+
 
 #define DATA_BUF_SIZE 8192
 
@@ -36,6 +38,8 @@ void set_data_density(uint32_t density);
 
 uint32_t get_data_density();
 
+void set_fft(bool en);
+
 // Get the current size of the data buffer
 uint16_t data_size();
 
@@ -48,7 +52,7 @@ uint16_t data_rotation();
 // - Shift in data while maintaining correct allignment
 void process_capture(uint16_t* data, uint16_t size);
 
-
+void handle_data();
   
 
 
